@@ -14,8 +14,11 @@ ABL = {"q3": C(q_quorum=3), "q4": C(q_quorum=4), "q7": C(q_quorum=7), "q9": C(q_
        "k0_5": C(k0=5.0), "k0_100": C(k0=100.0), "taq100": C(tau_q=100.0), "taq1000": C(tau_q=1000.0),
        "clk05": C(clk_sigma=0.05), "clk10": C(clk_sigma=0.10), "H100": C(path_mem=100), "H400": C(path_mem=400)}
 ABL_S = {k: ABL[k] for k in ("q3","q7","tc150","tc800","b03","b3","noyield","lagb30","lagb10","k0_100")}
+# fresh: независимая перепроверка окна «еда после визита» (M_mat = lag_b + 10, как у абляции lagb10)
 SETS = {"core": {"cam_K60": dict(B, K=60), "p60": P1(), "c2": C()}, "abl": dict({"c2": C()}, **ABL_S), "tune": {"cam_K60": dict(B, K=60), "p60": P1(), "c2": C()},
-        "final": dict({"cam_K60": dict(B, K=60), "p60": P1(), "c2": C()}, **ABL)}
+        "final": dict({"cam_K60": dict(B, K=60), "p60": P1(), "c2": C()}, **ABL),
+        "fresh": {"cam_K60": dict(B, K=60), "p60": P1(), "c2": C(),
+                  "lagb8": C(lag_b=8, M_mat=18), "lagb10": C(lag_b=10, M_mat=20), "lagb12": C(lag_b=12, M_mat=22)}}
 if __name__ == "__main__":
     name, base, out = sys.argv[1], int(sys.argv[2]), sys.argv[3]
     bats = sys.argv[4].split(",") if len(sys.argv) > 4 else ["main", "ctrl", "dead", "move", "far"]
