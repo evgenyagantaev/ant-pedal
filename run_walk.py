@@ -20,6 +20,8 @@ def job(a):
     o = run(PW(**kw), BASE + s)
     r = {k: o[k].astype(np.float32) if k != "pedal_est" else o[k].astype(np.int16) for k in KEYS}
     r["zpl"] = o["zpl"]; r["sur_events"] = o["sur_events"]; r["nest_pl"] = o["nest_pl"]
+    for k_ in ("n_mis", "n_quor"):
+        if k_ in o: r[k_] = o[k_]
     if s < 2: r["maps"] = o["maps"]
     return name, s, r
 def batch(jobs, R):

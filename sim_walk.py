@@ -38,6 +38,41 @@ class PW(PM):
     cov_min: float = 0.8          # блоки времени, где отчиталось меньше этой доли, коррелятор не использует (норм. "cov"/"share")
     clk_sigma: float = 0.0        # ошибка собственных часов муравья: возраст визита a сообщается как a*(1+N(0,sigma))
     path_mem: int = 0             # длина памяти пути, тиков (0 — взять H)
+    # --- АРХ 5A.2: decision="contrast" — без перестановочного теста и без хранимых рядов: счётчики контраста по блокам + кворум ---
+    decision: str = "perm"        # "perm" — коррелятор 4c/5A.1; "contrast" — контраст + кворум (5A.2)
+    tau_c: float = 400.0          # забывание счётчиков контраста (тиков)
+    lag_a: int = 0                # окно «еда после визита»: от lag_a до lag_b тиков после визита
+    lag_b: int = 15
+    M_mat: int = 25               # сколько тиков ждать, пока еда из окна дойдёт до гнезда (носильщики возвращаются)
+    k0: float = 20.0              # «псевдо-экспозиция» (усадка к нулю: блоки с малым числом визитов не дают контраст)
+    f_min: float = 0.0            # минимум накопленной «еды в окнах» во всей колонии, чтобы вообще считать контраст
+    reset_flip: bool = True       # при смене найденной кормушки обнулять счётчики контраста
+    a_min: float = 20.0           # блок считается «имеющим данные», если накопленная экспозиция не меньше
+    beta: float = 1.0             # сила смещения: вероятность отправиться в блок = min(p_max, beta * относительный контраст)
+    p_max: float = 0.5
+    bias_belief: float = 1.0      # во сколько раз смещение слабее, пока педаль уже «принята» (1 — не слабее)
+    T_dwell: int = 60             # сколько тиков муравей-разведчик патрулирует выбранный блок (+ до 40 случайно)
+    q_quorum: int = 5             # кворум: столько муравьёв (по правилу подсчёта) одновременно в блоке
+    T_q: int = 20                 # ...подряд столько тиков (устойчивый кворум)
+    tau_q: float = 300.0          # забывание сообщений о кворуме в гнезде
+    q_on: float = 1.0             # принять блок за педаль, когда накопленных сообщений о кворуме не меньше
+    q_off: float = 0.3            # снять убеждение, когда они затухли ниже
+    y_min: float = 0.02           # «разочарование»: минимальная отдача — еды за тик на одного вахтёра на принятой педали
+    y_age: int = 120              # ...проверяется, когда убеждение держится не меньше стольких тиков
+    y_tau: float = 150.0          # сглаживание отдачи и вахты, тиков
+    marg_yield: bool = True       # отдача считается приростом: (еда сейчас − еда до принятия педали) на одного вахтёра
+    lift_floor: float = 0.2       # контраст ниже этого порога не толкает муравьёв в блок
+    hold_by_yield: bool = True    # пока принятая педаль окупается (прирост еды на вахтёра ≥ y_min), убеждение не снимается затуханием кворума
+    reset_surprise: bool = True   # при сюрпризе (еда не идёт, хотя вахта стоит) обнулять счётчики контраста
+    ext_A: float = 300.0          # угасание: сколько «экспозиции без еды» дописывается блоку после разочарования
+
+class _NoSeries:
+    """Заглушка в режиме 5A.2: любые хранимые по блокам временные ряды (отчёты, еда, оккупация) читать/писать нельзя."""
+    accessed = False
+    def _bad(self, *a, **k):
+        _NoSeries.accessed = True; raise AssertionError("5A.2: решение обратилось к хранимым временным рядам")
+    __getitem__ = __setitem__ = __array__ = __iter__ = __len__ = _bad
+    def __getattr__(self, k): self._bad()
 
 class _NoCamera:
     """Заглушка «камеры» в режиме 5A.1: любой доступ — ошибка (тест, что коррелятор камеры не читает)."""
@@ -65,7 +100,9 @@ def run(p: PW, seed: int, rec=None):
     state = np.zeros(N, int)       # 0 идёт свободно, 1 домой, 3 идёт на задание, 4 патрулирует/ждёт в блоке задания
     carry = np.zeros(N, bool)
     kind = -np.ones(N, int); tpl = -np.ones(N, int)      # 1 вахта педали, 2 сбор, 3 проба
-    PATH = p.sensor == "path"; TRACE = p.sensor in ("trace", "path")
+    PATH = p.sensor == "path"; CON = p.decision == "contrast"
+    if CON: assert PATH, "5A.2 работает только на памяти пути"
+    TRACE = p.sensor in ("trace", "path")
     Hm = (p.path_mem or p.H) if PATH else p.H
     held_t = np.zeros(N, int); duty = np.zeros(N, int); pick_pl = -np.ones(N, int); pick_t = np.zeros(N, int)
     tr_pl = np.zeros((N, Hm), int); tr_t = -np.ones((N, Hm), int); tr_ok = np.zeros((N, Hm), bool); tr_out = np.zeros((N, Hm), bool); last_rep = np.zeros(N, int)
@@ -75,6 +112,14 @@ def run(p: PW, seed: int, rec=None):
     occ_bins = _NoCamera() if PATH else np.zeros((nbins, Pn))
     rep_bins = np.zeros((nbins, Pn)); rep_all = np.zeros(nbins); gate_out = np.zeros(nbins); rng_clk = np.random.default_rng(seed + 10 ** 6)
     food_bins = np.zeros((nbins, Pn)); occ_acc = np.zeros(Pn)
+    if CON:   # 5A.2: рядов нет совсем; в гнезде — по два затухающих числа на блок, два глобальных числа, короткое кольцо событий еды и сообщения о кворуме
+        rep_bins = _NoSeries(); food_bins = _NoSeries(); rep_all = _NoSeries(); gate_out = _NoSeries()
+        A_b = np.zeros(Pn); F_b = np.zeros(Pn); A_all = 0.0; F_all = 0.0; Q = np.zeros(Pn)
+        RING = 320; fring = np.zeros(RING)
+        dec_c = np.exp(-1.0 / p.tau_c); dec_q = np.exp(-1.0 / p.tau_q)
+        qflag = -np.ones(N, int); streak = np.zeros(N, int); dwell = np.zeros(N, int)
+        pe_prev = -1; ped_since_y = 0; xq = yq = 0.0; f_pre = 0.0; fq = 0.0
+        rc = np.zeros(Pn); n_mis = 0; n_quor = 0; lift = np.zeros(Pn)
     reg = np.zeros(Pn); regd = np.exp(-1.0 / p.tau_reg); seen = np.zeros(Pn)
     W_rep = p.W_rep_trace if TRACE else p.W_rep
     flip_t = 0; ystar = -1; pedal_est = -1; lag_est = 0
@@ -96,6 +141,7 @@ def run(p: PW, seed: int, rec=None):
             if p.dead_mode == 1: pedal_dead = True
             elif p.dead_mode == 2: pedal = 2
         feeder = 1 - pedal if pedal < 2 else 1
+        if CON: fring[t % RING] = 0.0
         zid = zone_map[pos[:, 0], pos[:, 1]]
         # ---------- сироп: все муравьи на клетках педали, идущие тоже
         npedal = int((zid == pedal).sum())
@@ -149,9 +195,25 @@ def run(p: PW, seed: int, rec=None):
         for j_, i in zip(np.flatnonzero(carry[arr]), arr[carry[arr]]):
             dc += ((t - pick_t[i]) - dc) / 20.0
             pt_ = t - int(round((t - pick_t[i]) * (1 + eps_clk[j_]))) if PATH else pick_t[i]   # событие еды: по возрасту на часах муравья
-            food_bins[max(pt_, 0) // p.bin, pick_pl[i]] += 1; reg[pick_pl[i]] += 1
+            if CON:
+                if pt_ > t - RING: fring[max(pt_, 0) % RING] += 1.0
+            else: food_bins[max(pt_, 0) // p.bin, pick_pl[i]] += 1
+            reg[pick_pl[i]] += 1
             if pick_pl[i] == ystar: delivered_y += 1
-        if PATH and len(arr):                         # 5A.1: отчёт на входе в гнездо; события по возрасту на собственных часах
+        if CON and len(arr):                          # 5A.2: отчёт сразу превращается в обновление счётчиков контраста; ряды не хранятся
+            T_ = tr_t[arr]; m = (T_ > last_rep[arr][:, None]) & tr_out[arr] & tr_ok[arr]
+            Tev = np.clip(t - np.rint((t - T_) * (1 + eps_clk[:, None])).astype(int), 0, None)
+            m &= (Tev + p.lag_b <= t - p.M_mat) & (Tev + p.lag_a > t - RING + 2)     # окно «еды после визита» уже созрело и лежит в кольце
+            plv = tr_pl[arr][m]; tv = Tev[m]
+            kp_ = (plv != nest_pl) & (plv != ystar); plv = plv[kp_]; tv = tv[kp_]
+            if len(plv):
+                s0 = t - RING + 1; cs = np.concatenate([[0.0], np.cumsum(fring[np.arange(s0, t + 1) % RING])])
+                w_ = cs[tv + p.lag_b - s0 + 1] - cs[tv + p.lag_a - s0]
+                np.add.at(A_b, plv, 1.0); np.add.at(F_b, plv, w_); A_all += len(plv); F_all += float(w_.sum())
+            last_rep[arr] = t
+            for i in arr:
+                if qflag[i] >= 0: Q[qflag[i]] += 1.0; qflag[i] = -1
+        elif PATH and len(arr):                       # 5A.1: отчёт на входе в гнездо; события по возрасту на собственных часах
             T_ = tr_t[arr]; m = (T_ > last_rep[arr][:, None]) & tr_out[arr]
             Tev = np.clip(t - np.rint((t - T_) * (1 + eps_clk[:, None])).astype(int), 0, None)
             np.add.at(rep_all, Tev[m] // p.bin, 1.0)
@@ -164,12 +226,26 @@ def run(p: PW, seed: int, rec=None):
             last_rep[arr] = t
         carry[arr] = False
         task = arr[kind[arr] >= 0]; state[task] = 3
-        fre = arr[kind[arr] < 0]; state[fre] = 0
+        fre = arr[kind[arr] < 0]; state[fre] = 0; tpl[fre] = -1
+        if CON and len(fre) and A_all > 0:            # 5A.2: свободный муравей читает у входа таблицу контраста и, возможно, идёт проверять блок из своей памяти пути
+            bel = pedal_est >= 0
+            for i in fre:
+                age = t - tr_t[i]; okm = tr_ok[i] & tr_out[i] & (tr_t[i] >= 0) & (age <= Hm)
+                mem = np.unique(tr_pl[i][okm]); mem = mem[(mem != nest_pl) & (mem != ystar)]
+                if len(mem) == 0: continue
+                wgt = np.maximum(lift[mem] - p.lift_floor, 0.0)
+                if wgt.sum() <= 0: continue
+                pc = min(p.p_max, p.beta * (p.bias_belief if bel else 1.0) * wgt.max())
+                if rng.random() < pc:
+                    b_ = int(rng.choice(mem, p=wgt / wgt.sum())); tpl[i] = b_; state[i] = 3; streak[i] = 0; n_mis += 1
         h = rng.normal(size=(len(arr), 2)); head[arr] = h / np.linalg.norm(h, axis=1)[:, None]
         en = np.where(state == 3)[0]
         if len(en):
             arrv = en[pl_map[pos[en, 0], pos[en, 1]] == tpl[en]]
             state[arrv] = 4; held_t[arrv] = t; duty[arrv] = p.T_duty + rng.integers(0, p.duty_jit, len(arrv))
+            if CON:
+                am = arrv[kind[arrv] < 0]
+                if len(am): duty[am] = p.T_dwell + rng.integers(0, 40, len(am))
         # ---------- феромон
         hc = np.where((state == 1) & carry)[0]
         np.add.at(Tfood, (pos[hc, 0], pos[hc, 1]), p.q_food)
@@ -181,13 +257,24 @@ def run(p: PW, seed: int, rec=None):
         elif p.vis_class == "noncarrier": cnt_ok = (~carry) & (kind != 2)
         else:   # "rule3" (правила пользователя): везде только свободные; вахта и пробы — только внутри своего блока; сборщики и несущие — нигде
             cnt_ok = (~carry) & ((kind == -1) | (((kind == 1) | (kind == 3)) & (cpl == tpl)))
+            if CON: cnt_ok &= ~(((state == 3) | (state == 4)) & (kind == -1) & (cpl != tpl))     # разведчик по пути в блок не считается, только внутри блока
         if p.sensor == "camera":
             np.add.at(occ_acc, cpl[cnt_ok], 1)
             if (t + 1) % p.bin == 0: occ_bins[t // p.bin] = occ_acc / p.bin; occ_acc[:] = 0
         else:
             k_ = t % Hm; tr_pl[:, k_] = cpl; tr_t[:, k_] = t; tr_ok[:, k_] = cnt_ok; tr_out[:, k_] = (pos != nest).any(1)
-            if PATH: gate_out[t // p.bin] += tr_out[:, k_].sum()      # «ворота»: колония сама считает, сколько муравьёв снаружи
+            if PATH and not CON: gate_out[t // p.bin] += tr_out[:, k_].sum()      # «ворота»: колония сама считает, сколько муравьёв снаружи
         reg *= regd
+        if CON:
+            Q *= dec_q; A_b *= dec_c; F_b *= dec_c; A_all *= dec_c; F_all *= dec_c
+            ms = np.where((state == 4) & (kind == -1))[0]
+            if len(ms):                               # кворум: муравьи в блоке чувствуют плотность соседей (число считаемых муравьёв в блоке)
+                nb_ = np.bincount(cpl[cnt_ok], minlength=Pn)
+                streak[ms] = np.where(nb_[cpl[ms]] >= p.q_quorum, streak[ms] + 1, 0)
+                dq = ms[streak[ms] >= p.T_q]
+                if len(dq): qflag[dq] = tpl[dq]; state[dq] = 1; tpl[dq] = -1; streak[dq] = 0; n_quor += len(dq)
+                dd = ms[(state[ms] == 4) & (t - held_t[ms] > duty[ms])]
+                if len(dd): state[dd] = 1; tpl[dd] = -1
         if ystar >= 0:
             if p.feeder_wait:
                 qn = int(((kind == 2) & (state == 4) & (tpl == ystar) & (t - held_t > 3)).sum())
@@ -195,7 +282,31 @@ def run(p: PW, seed: int, rec=None):
                 miss = [m_ for m_ in miss if m_[0] > t - 20]; qn = sum(m_[1] for m_ in miss)
             qema += (qn - qema) / p.q_tau
         # ---------- мозг
-        if t % 50 == 0 and t >= W_rep + p.K // 4 * p.bin:
+        if CON:   # 5A.2: контраст + кворум; решения — по счётчикам, ни рядов, ни теста значимости
+            if t % 50 == 0 and t >= 100:
+                ystar_new = int(np.argmax(reg)) if reg.max() > 0.02 else -1
+                if ystar_new != ystar:
+                    ystar = ystar_new; flip_t = t; Q[:] = 0; lift[:] = 0; ev[:] = 0
+                    if p.reset_flip: A_b[:] = 0; F_b[:] = 0; A_all = F_all = 0.0
+                if pedal_est == ystar: pedal_est = -1
+            if t % 10 == 0 and ystar >= 0:
+                base = F_all / max(A_all, 1.0)
+                rate_b = (F_b + p.k0 * base) / (A_b + p.k0); rest = (F_all - F_b + p.k0 * base) / np.maximum(A_all - A_b + p.k0, 1.0)
+                c_ = rate_b - rest
+                lift = c_ / max(base, 1e-3) if F_all >= max(1.0, p.f_min) else np.zeros(Pn)
+                have = A_b >= p.a_min; have[nest_pl] = False; have[ystar] = False
+                lift = np.where(have, lift, 0.0); n_cand = int(have.sum())
+                Qm = Q.copy(); Qm[nest_pl] = 0; Qm[ystar] = 0; pstar = int(np.argmax(Qm))
+                if pedal_est < 0:
+                    if Qm[pstar] >= p.q_on: pedal_est = pstar
+                else:
+                    if pstar != pedal_est and Qm[pstar] > Q[pedal_est] + p.q_on: pedal_est = pstar
+                    elif Q[pedal_est] < p.q_off:
+                        paying = p.hold_by_yield and (t - ped_since_y >= p.y_age) and xq >= 4.0 and (yq - f_pre) / xq >= p.y_min
+                        if not paying: pedal_est = -1
+                ev = np.where(have, lift, 0.0) * 0.0 + Q * 0.0; cur_map = (lift.copy(), have.copy(), 0.0)
+                if t % 200 == 0: maps.append((t, lift.copy(), 0.0, ystar, pedal_est, have.copy()))
+        elif t % 50 == 0 and t >= W_rep + p.K // 4 * p.bin:
             ystar_new = int(np.argmax(reg)) if reg.max() > 0.02 else -1
             if ystar_new != ystar:
                 ystar = ystar_new; ev[:] = 0; flip_t = t; probe_next = min(probe_next, t + 20)
@@ -239,10 +350,17 @@ def run(p: PW, seed: int, rec=None):
                     if pedal_est >= 0: lag_est = int(lagb[pedal_est])
                     cur_map = (best.copy(), tested, thr)
                     if t % 200 == 0: maps.append((t, best.copy(), thr, ystar, pedal_est, tested.copy()))
+        if CON:   # 5A.2: проверка отдачи принятой педали (вахта стоит — еда должна расти); при разочаровании — угасание ассоциации
+            fq += (delivered_y - fq) / p.y_tau
+            if pedal_est != pe_prev: ped_since_y = t; xq = yq = 0.0; pe_prev = pedal_est; f_pre = fq
+            if pedal_est >= 0 and ystar >= 0:
+                xq += (float(((kind == 1) & (state == 4) & (tpl == pedal_est)).sum()) - xq) / p.y_tau; yq += (delivered_y - yq) / p.y_tau
+                if t % 10 == 0 and t - ped_since_y >= p.y_age and xq >= 4.0 and (yq - (f_pre if p.marg_yield else 0.0)) / xq < p.y_min:
+                    A_b[pedal_est] += p.ext_A; F_b[pedal_est] = 0.0; Q[pedal_est] = 0.0; sur_events.append(-t); pedal_est = -1; pe_prev = -1; xq = yq = 0.0
         # ---------- уверенность и сюрприз (вахта = число вахтёров, патрулирующих педаль-оценку: диспетчер знает свой наряд)
         if pedal_est >= 0 and ystar >= 0:
             if ped_since == 0: ped_since = t
-            conf = float(np.clip(ev[pedal_est] / p.conf_hi, 0, 1))
+            conf = float(np.clip(Q[pedal_est] / 10.0, 0, 1)) if CON else float(np.clip(ev[pedal_est] / p.conf_hi, 0, 1))
             xs_now = float(((kind == 1) & (state == 4) & (tpl == pedal_est)).sum())
             if x_s == 0.0 and f_s == 0.0: x_f = x_s = xs_now; f_f = f_s = float(delivered_y)
             x_f += (xs_now - x_f) / p.sur_tau_f; x_s += (xs_now - x_s) / p.sur_tau_s
@@ -253,6 +371,9 @@ def run(p: PW, seed: int, rec=None):
                 sur_cnt = sur_cnt + 1 if bad else 0
                 if sur_cnt >= p.sur_n:
                     out["sur_flag"][t] = 1; sur_events.append(t)
+                    if CON:
+                        Q[:] = 0.0
+                        if p.reset_surprise: A_b[:] = 0; F_b[:] = 0; A_all = F_all = 0.0; lift[:] = 0   # мир изменился: старые счётчики не годятся (аналог flip_t)
                     pedal_est = -1; ev[:] = 0; flip_t = t; fail_cnt = 0; sur_cnt = 0; conf = 0.0
                     probe_next = min(probe_next, t + 20)
         else:
@@ -336,5 +457,6 @@ def run(p: PW, seed: int, rec=None):
         if rec is not None:
             rec(t, dict(pos=pos.copy(), state=state.copy(), kind=kind.copy(), carry=carry.copy(), pedal=pedal, pedal_est=pedal_est, ystar=ystar, cur_map=cur_map, syrup=syrup))
     out["maps"] = maps; out["zpl"] = zpl; out["sur_events"] = sur_events; out["nest_pl"] = nest_pl
-    if PATH: out["cov"] = np.clip(rep_all / np.maximum(gate_out, 1), 0, 1)[:p.T // p.bin]   # для рисунка: доля отчитавшихся по блокам времени
+    if CON: out["n_mis"] = n_mis; out["n_quor"] = n_quor
+    elif PATH: out["cov"] = np.clip(rep_all / np.maximum(gate_out, 1), 0, 1)[:p.T // p.bin]   # для рисунка: доля отчитавшихся по блокам времени
     return out

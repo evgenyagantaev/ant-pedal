@@ -51,6 +51,7 @@ button#bSlow:hover{background:#d4eedd}
    <label><input type="checkbox" id="cCtrl"> контроль: случайный сироп</label>
    <label title="АРХ 4b без проб и дизера: убеждение держится по гистерезису (снимается только после многих незначимых проверок подряд); сюрприз (еда не идёт, хотя вахта на педали) сбрасывает уверенность"><input type="checkbox" id="cAdapt" checked> адаптивное убеждение (4b)</label>
    <label title="АРХ 5A.1: у коррелятора нет камеры. Его единственный сенсор — память пути: каждый муравей помнит блоки последних 200 тиков и сдаёт их, когда возвращается в гнездо; колония делит отчёты на долю отчитавшихся. Переключение начинает симуляцию заново."><input type="checkbox" id="cPath" checked> сенсор: память пути (без камеры)</label>
+   <label title="АРХ 5A.2: решение без перестановочного теста и без хранимых рядов. В гнезде для каждого блока два затухающих числа — «сколько еды пришло вскоре после визита» и «сколько ушло муравьёв-тик», из них — контраст (прирост еды после визита по сравнению с остальными местами). Свободные муравьи тянутся к блокам с положительным контрастом из своей памяти пути; педаль принимается, когда в блоке собирается кворум (5 муравьёв подряд 20 тиков). Требует сенсор «память пути». Переключение начинает симуляцию заново."><input type="checkbox" id="cCon"> решение: контраст + кворум (без перестановочного теста)</label>
    <label title="Педаль перестаёт давать сироп: проверка, замечает ли колония"><input type="checkbox" id="cDead"> педаль сломана</label>
   </div>
   <div class="row">
@@ -60,6 +61,7 @@ button#bSlow:hover{background:#d4eedd}
   <div class="cvs"><canvas id="heat" width="190" height="190" title="Перетащите зоны A и B"></canvas>
    <div id="info"></div></div>
   <div class="small">карта корреляций 9×9 (все 81 блок 5×5): «сколько муравьёв <b>прошло</b> через блок → еда в кормушке»; считаются свободные муравьи везде, а вахта — только внутри блока педали (не в пути); несущие и сборщики — никогда. Цвет — корреляция в долях порога значимости (перестановочный максимум по всем блокам): тёмно-красное — выше порога, розовое — ниже, но положительная, голубое — отрицательная, серое — блок не проверялся (кормушка, гнездо или туда никто не заходил). Сюда тоже можно перетащить A и B: зона занимает ровно один блок. На гнездо и на чужой блок поставить нельзя, крайние неполные блоки тоже нельзя.</div>
+  <div class="small" id="conNote" style="display:none">Режим 5A.2 (контраст + кворум): цвет блока — контраст: насколько еда после визита в блок выше, чем после визитов в другие места, в долях фоновой скорости еды; тёмно-красное — контраст не меньше 1 (еда после визита вдвое выше фона). Перестановочного теста нет; педаль принимается по кворуму муравьёв-разведчиков, а не по порогу значимости.</div>
   <div id="pick"></div>
   <div class="row small leg"><span style="background:#e8731a"></span>несёт сироп<span style="background:#1f9d55"></span>гарнизон педали<span style="background:#2a6fdb"></span>сборщики<span style="background:#777"></span>свободные</div>
   <canvas id="chart" width="560" height="250" style="margin-top:8px"></canvas>
@@ -81,10 +83,15 @@ const P={zone_dist:10,zone_r:2,c_syrup:0.1,syrup_cap:30,kp:1.5,kh:3.0,gamma:5.0,
  // мир без остановок (как в sim_walk.py, датчик «камера»)
  p_home:0.01,wait_pass:3,T_duty:150,patrol_kp:0.5,q_ref_pass:10,
 // АРХ 5A.1 (сенсор «память пути», без камеры): память пути path_H тиков, окно корреляции — то же K=60, что и у камеры; блоки времени с долей отчитавшихся < cov_min не используются
-path_H:200,cov_min:0.8,W_rep_path:220};
+path_H:200,cov_min:0.8,W_rep_path:220,
+// АРХ 5A.2 (решение «контраст + кворум», без перестановочного теста и без хранимых рядов; те же значения, что в sim_walk.py)
+tau_c:400,lag_a:0,lag_b:15,M_mat:25,k0:20,a_min:20,beta:1.0,p_max:0.5,bias_belief:1.0,T_dwell:60,q_quorum:5,T_q:20,tau_q:300,q_on:1.0,q_off:0.3,y_min:0.02,y_age:120,y_tau:150,ext_A:300,lift_floor:0.2,RING:320};
 // заглушка «камеры»: в режиме 5A.1 любое обращение к глобальным счётчикам блоков — ошибка (на это опирается тест)
 const noCamera=name=>new Proxy({},{get(_,k){if(k===Symbol.toPrimitive||k==='then')return undefined;NoCameraLog.hits++;throw new Error('5A.1: обращение к камере ('+name+')')},set(){NoCameraLog.hits++;throw new Error('5A.1: запись в камеру')}});
 const NoCameraLog={hits:0};
+// заглушка «рядов» в режиме 5A.2: любое обращение к хранимым по блокам временным рядам — ошибка
+const noSeries=name=>new Proxy({},{get(_,k){if(k===Symbol.toPrimitive||k==='then')return undefined;NoCameraLog.seriesHits++;throw new Error('5A.2: обращение к хранимому ряду ('+name+')')},set(){NoCameraLog.seriesHits++;throw new Error('5A.2: запись в хранимый ряд')}});
+NoCameraLog.seriesHits=0;
 const DR=[-1,-1,-1,0,0,1,1,1], DC=[-1,0,1,-1,1,-1,0,1];
 const DN=DR.map((r,i)=>{const n=Math.hypot(r,DC[i]);return [r/n,DC[i]/n]});
 const placeOf=(r,c)=>Math.floor((r+2)/5)*NB+Math.floor((c+2)/5);
@@ -95,7 +102,7 @@ const snapCenter=(r,c)=>placeCenter(snapPlace(r,c));
 
 class Colony{
  constructor(seed,opts){
-  this.seed=seed;this.rnd=mulberry32(seed);this.opts=Object.assign({control:false,controlRate:2.2,adaptive:false,pedalDead:false,reg4c:false,path:false,clkSigma:0},opts||{});
+  this.seed=seed;this.rnd=mulberry32(seed);this.opts=Object.assign({control:false,controlRate:2.2,adaptive:false,pedalDead:false,reg4c:false,path:false,clkSigma:0,contrast:false},opts||{});
   const nest=[20,20];this.nest=nest;this.nestPl=placeOf(20,20);
   this.zc=[[20,20-P.zone_dist],[20,20+P.zone_dist]];
   this.zoneMap=new Int8Array(L*L).fill(-1);
@@ -116,6 +123,14 @@ class Colony{
    this.occBins=noCamera('occBins');this.occAcc=noCamera('occAcc');
    const H=P.path_H;this.H=H;this.trPl=new Int16Array(n*H);this.trT=new Int32Array(n*H).fill(-1);this.trOk=new Uint8Array(n*H);this.trOut=new Uint8Array(n*H);this.lastRep=new Int32Array(n);
    this.repBins=new Map();this.repAll=new Map();this.gateOut=new Map();this.clk=mulberry32(seed+1000000);
+  }
+  this.con=!!this.opts.contrast&&this.path; // 5A.2: решение по счётчикам контраста и кворуму; ни рядов, ни теста значимости
+  if(this.con){
+   // хранимых по блокам рядов нет совсем: любое обращение к ним — ошибка (на это опирается тест)
+   this.repBins=noSeries('repBins');this.repAll=noSeries('repAll');this.gateOut=noSeries('gateOut');this.foodBins=noSeries('foodBins');
+   this.Ab=new Float64Array(NP);this.Fb=new Float64Array(NP);this.Aall=0;this.Fall=0;this.Q=new Float64Array(NP);this.lift=new Float64Array(NP);this.have=new Uint8Array(NP);
+   this.fring=new Float64Array(P.RING);this.qflag=new Int16Array(n).fill(-1);this.streak=new Int16Array(n);
+   this.decC=Math.exp(-1/P.tau_c);this.decQ=Math.exp(-1/P.tau_q);this.peprev=-1;this.pedSinceY=0;this.xq=0;this.yq=0;this.fq=0;this.fPre=0;this.nMis=0;this.nQuor=0;
   }
   this.reg=new Float64Array(NP);this.dwell=new Float64Array(NP);this.regd=Math.exp(-1/P.tau_reg);
   this.ystar=-1;this.pedalEst=-1;this.flipT=0;this.lagEst=0;this.nh=P.n_h0;this.qema=0;this.ev=new Float64Array(NP);
@@ -164,6 +179,7 @@ class Colony{
   this.rPrev.set(this.r);this.cPrev.set(this.c);
   const t=this.t,n=N,st=this.state,zone=this.zone,carry=this.carry,kind=this.kind,tpl=this.tpl,r=this.r,c=this.c,o=this.opts;
   const feeder=1-this.pedal;
+  if(this.con)this.fring[t%P.RING]=0;
   // --- сироп: все на клетках педали, идущие тоже
   const zm=this.zoneMap;
   let npedal=0;
@@ -211,19 +227,24 @@ class Colony{
    r[i]+=DR[ch];c[i]+=DC[ch];this.hr[i]=DN[ch][0];this.hc[i]=DN[ch][1];
   }
   // --- прибытия
-  let delivered=0;
+  let delivered=0;const arrs=[],epsA=[];
   for(let i=0;i<n;i++){
    if(st[i]===1&&r[i]===this.nest[0]&&c[i]===this.nest[1]){
     let eps=0;if(this.path&&this.opts.clkSigma>0){let u=0;while(u===0)u=this.clk();eps=this.opts.clkSigma*Math.sqrt(-2*Math.log(u))*Math.cos(2*Math.PI*this.clk())}
-    if(this.path)this.reportPath(i,t,eps);
-    if(carry[i]){delivered++;const pt=this.path?Math.max(t-Math.round((t-this.pickT[i])*(1+eps)),0):this.pickT[i];const b=Math.floor(pt/P.bin);let fb=this.foodBins.get(b);if(!fb){fb=new Float32Array(NP);this.foodBins.set(b,fb)}fb[this.pickPl[i]]+=1;this.reg[this.pickPl[i]]+=1;if(this.pickPl[i]===this.ystar)this.dY++}
+    if(this.path&&!this.con)this.reportPath(i,t,eps);
+    if(carry[i]){delivered++;const pt=this.path?Math.max(t-Math.round((t-this.pickT[i])*(1+eps)),0):this.pickT[i];
+     if(this.con){if(pt>t-P.RING)this.fring[pt%P.RING]+=1}
+     else{const b=Math.floor(pt/P.bin);let fb=this.foodBins.get(b);if(!fb){fb=new Float32Array(NP);this.foodBins.set(b,fb)}fb[this.pickPl[i]]+=1}
+     this.reg[this.pickPl[i]]+=1;if(this.pickPl[i]===this.ystar)this.dY++}
     if(carry[i])this.dc+=((t-this.pickT[i])-this.dc)/20;
-    carry[i]=0;st[i]=(kind[i]>=0)?3:0;this.randHead(i);
+    carry[i]=0;st[i]=(kind[i]>=0)?3:0;if(kind[i]<0)tpl[i]=-1;this.randHead(i);
+    if(this.con){arrs.push(i);epsA.push(eps)}
    }
   }
+  if(this.con&&arrs.length)this.reportCon(arrs,epsA,t);
   this.delivered=delivered;
   for(let i=0;i<n;i++){
-   if(st[i]===3&&placeOf(r[i],c[i])===tpl[i]){st[i]=4;zone[i]=this.zoneMap[r[i]*L+c[i]];this.heldT[i]=t;this.duty[i]=P.T_duty+this.randInt(0,50)}
+   if(st[i]===3&&placeOf(r[i],c[i])===tpl[i]){st[i]=4;zone[i]=this.zoneMap[r[i]*L+c[i]];this.heldT[i]=t;this.duty[i]=P.T_duty+this.randInt(0,50);if(this.con&&kind[i]<0)this.duty[i]=P.T_dwell+this.randInt(0,40)}
   }
   // --- феромон
   for(let i=0;i<n;i++)if(st[i]===1&&carry[i])T[r[i]*L+c[i]]+=P.q_food;
@@ -238,11 +259,14 @@ class Colony{
   // --- наблюдения колонии («камера», правило подсчёта: везде только свободные; вахта — только внутри блока педали; сборщики и несущие — нигде)
   if(!this.path){for(let i=0;i<n;i++){if(carry[i])continue;const k=kind[i];const pl=placeOf(r[i],c[i]);if(k===-1||(k===1&&pl===tpl[i]))this.occAcc[pl]+=1}}
   else{ // 5A.1: каждый муравей пишет в свою память пути: блок, не несёт ли, учитывается ли по правилу (свободный; вахта — только в блоке педали), снаружи ли
-   const H=this.H,kk=t%H;let out=0;
+   const H=this.H,kk=t%H;let out=0;const nbq=this.con?new Int16Array(NP):null;
    for(let i=0;i<n;i++){const pl=placeOf(r[i],c[i]),k=kind[i],ix=i*H+kk;
-    this.trPl[ix]=pl;this.trT[ix]=t;this.trOk[ix]=(!carry[i]&&(k===-1||(k===1&&pl===tpl[i])))?1:0;
+    let ok=(!carry[i]&&(k===-1||(k===1&&pl===tpl[i])))?1:0;
+    if(this.con&&k===-1&&(st[i]===3||st[i]===4)&&pl!==tpl[i])ok=0;   // 5A.2: разведчик по пути в блок не считается, только внутри блока
+    this.trPl[ix]=pl;this.trT[ix]=t;this.trOk[ix]=ok;if(nbq&&ok)nbq[pl]++;
     const o_=(r[i]!==this.nest[0]||c[i]!==this.nest[1])?1:0;this.trOut[ix]=o_;out+=o_}
-   const gb=Math.floor(t/P.bin);this.gateOut.set(gb,(this.gateOut.get(gb)||0)+out);   // «ворота» гнезда: колония сама считает, сколько муравьёв снаружи
+   if(!this.con){const gb=Math.floor(t/P.bin);this.gateOut.set(gb,(this.gateOut.get(gb)||0)+out)}   // «ворота» гнезда: колония сама считает, сколько муравьёв снаружи
+   if(this.con)this.quorumStep(t,nbq);
   }
   for(let i=0;i<n;i++)if(st[i]===4)zone[i]=this.zoneMap[r[i]*L+c[i]];
   for(let k=0;k<NP;k++)this.reg[k]*=this.regd;
@@ -251,12 +275,23 @@ class Colony{
    this.miss=this.miss.filter(m=>m[0]>t-20);for(const m of this.miss)qn+=m[1];
    this.qema+=(qn-this.qema)/20}
   // --- мозг
-  if(t%50===0&&t>=this.wRep+Math.floor(this.Kwin/4)*P.bin)this.brain(t);
+  if(this.con)this.brainCon(t);else if(t%50===0&&t>=this.wRep+Math.floor(this.Kwin/4)*P.bin)this.brain(t);
+  if(this.con){ // 5A.2: проверка отдачи принятой педали: вахта стоит — еда должна расти; при разочаровании — угасание ассоциации
+   this.fq+=(this.dY-this.fq)/P.y_tau;
+   if(this.pedalEst!==this.peprev){this.pedSinceY=t;this.xq=0;this.yq=0;this.peprev=this.pedalEst;this.fPre=this.fq}
+   if(this.pedalEst>=0&&this.ystar>=0){
+    let xn=0;for(let i=0;i<n;i++)if(kind[i]===1&&st[i]===4&&tpl[i]===this.pedalEst)xn++;
+    this.xq+=(xn-this.xq)/P.y_tau;this.yq+=(this.dY-this.yq)/P.y_tau;
+    if(t%10===0&&t-this.pedSinceY>=P.y_age&&this.xq>=4&&(this.yq-this.fPre)/this.xq<P.y_min){
+     this.Ab[this.pedalEst]+=P.ext_A;this.Fb[this.pedalEst]=0;this.Q[this.pedalEst]=0;this.events.push([t,'disappoint']);
+     this.pedalEst=-1;this.peprev=-1;this.xq=0;this.yq=0}
+   }
+  }
   // --- уверенность, ожидаемый приход еды, сюрприз (АРХ 4b)
   const ad=o.adaptive;
   if(this.pedalEst>=0&&this.ystar>=0){
    if(this.pedSince<0)this.pedSince=t;
-   this.conf=Math.min(1,Math.max(0,this.ev[this.pedalEst]/P.conf_hi));
+   this.conf=this.con?Math.min(1,this.Q[this.pedalEst]/10):Math.min(1,Math.max(0,this.ev[this.pedalEst]/P.conf_hi));
    let occ=0;
    for(let i=0;i<n;i++)if(kind[i]===1&&st[i]===4&&tpl[i]===this.pedalEst)occ++;   // свой наряд вахты
    if(this.xs===0&&this.fs===0){this.xf=this.xs=occ;this.ff=this.fs=this.dY}
@@ -268,6 +303,7 @@ class Colony{
     this.surCnt=bad?this.surCnt+1:0;
     if(this.surCnt>=P.sur_n){ // еда не идёт, хотя вахта на месте: убеждение сброшено, старые данные не годятся
      this.events.push([t,'surprise']);this.nSur++;
+     if(this.con){this.Q.fill(0);this.Ab.fill(0);this.Fb.fill(0);this.Aall=0;this.Fall=0;this.lift.fill(0)}   // мир изменился: старые счётчики не годятся
      this.pedalEst=-1;this.ev.fill(0);this.flipT=t;this.failCnt=0;this.surCnt=0;this.conf=0;
     }
    }
@@ -330,6 +366,67 @@ class Colony{
    this.repAll.set(b,(this.repAll.get(b)||0)+1);
    if(this.trOk[ix]){let a=this.repBins.get(b);if(!a){a=new Float32Array(NP);this.repBins.set(b,a)}a[this.trPl[ix]]+=1}}
   this.lastRep[i]=t;
+ }
+ reportCon(arrs,epsA,t){ // 5A.2: отчёт сразу превращается в обновление счётчиков контраста; ряды не хранятся
+  const H=this.H,RG=P.RING,s0=t-RG+1,cs=new Float64Array(RG+1);
+  for(let j=0;j<RG;j++)cs[j+1]=cs[j]+this.fring[((s0+j)%RG+RG)%RG];
+  for(let q=0;q<arrs.length;q++){
+   const i=arrs[q],eps=epsA[q],lr=this.lastRep[i];
+   for(let j=0;j<H;j++){const ix=i*H+j,T=this.trT[ix];
+    if(T<=lr||!this.trOut[ix]||!this.trOk[ix])continue;
+    const tv=Math.max(t-Math.round((t-T)*(1+eps)),0);
+    if(!(tv+P.lag_b<=t-P.M_mat&&tv+P.lag_a>t-RG+2))continue;       // окно «еды после визита» уже созрело и лежит в кольце
+    const pl=this.trPl[ix];if(pl===this.nestPl||pl===this.ystar)continue;
+    const w=cs[tv+P.lag_b-s0+1]-cs[tv+P.lag_a-s0];
+    this.Ab[pl]+=1;this.Fb[pl]+=w;this.Aall+=1;this.Fall+=w}
+   this.lastRep[i]=t;
+   if(this.qflag[i]>=0){this.Q[this.qflag[i]]+=1;this.qflag[i]=-1}
+  }
+  // свободный муравей читает у входа таблицу контраста и, возможно, идёт проверять блок из своей памяти пути
+  const bel=this.pedalEst>=0;
+  for(let q=0;q<arrs.length;q++){
+   const i=arrs[q];if(this.kind[i]>=0||this.Aall<=0)continue;
+   const mem=new Set();
+   for(let j=0;j<H;j++){const ix=i*H+j;if(this.trOk[ix]&&this.trOut[ix]&&this.trT[ix]>=0&&t-this.trT[ix]<=H){const pl=this.trPl[ix];if(pl!==this.nestPl&&pl!==this.ystar)mem.add(pl)}}
+   if(!mem.size)continue;
+   let sum=0,mx=0;const arr=[...mem];const wg=arr.map(b=>Math.max(this.lift[b]-P.lift_floor,0));for(const w of wg){sum+=w;if(w>mx)mx=w}
+   if(sum<=0)continue;
+   const pc=Math.min(P.p_max,P.beta*(bel?P.bias_belief:1)*mx);
+   if(this.rnd()<pc){let u=this.rnd()*sum,pick=arr[arr.length-1];for(let k=0;k<arr.length;k++){u-=wg[k];if(u<=0){pick=arr[k];break}}
+    this.tpl[i]=pick;this.state[i]=3;this.streak[i]=0;this.nMis++}
+  }
+ }
+ quorumStep(t,nbq){ // затухание счётчиков; кворум: муравьи в блоке чувствуют плотность соседей (число считаемых муравьёв в блоке)
+  const dc=this.decC;this.Aall*=dc;this.Fall*=dc;
+  for(let p=0;p<NP;p++){this.Ab[p]*=dc;this.Fb[p]*=dc;this.Q[p]*=this.decQ}
+  const st=this.state,kind=this.kind,tpl=this.tpl;
+  for(let i=0;i<N;i++){
+   if(st[i]!==4||kind[i]!==-1)continue;
+   const pl=placeOf(this.r[i],this.c[i]);
+   this.streak[i]=nbq[pl]>=P.q_quorum?this.streak[i]+1:0;
+   if(this.streak[i]>=P.T_q){this.qflag[i]=tpl[i];st[i]=1;tpl[i]=-1;this.streak[i]=0;this.nQuor++}
+   else if(t-this.heldT[i]>this.duty[i]){st[i]=1;tpl[i]=-1}
+  }
+ }
+ brainCon(t){ // 5A.2: контраст + кворум; решения — по счётчикам, ни рядов, ни теста значимости
+  if(t%50===0&&t>=100){
+   const ystarNew=(()=>{let m=0,a=-1;for(let k=0;k<NP;k++)if(this.reg[k]>m){m=this.reg[k];a=k}return m>0.02?a:-1})();
+   if(ystarNew!==this.ystar){this.ystar=ystarNew;this.flipT=t;this.Q.fill(0);this.lift.fill(0);this.ev.fill(0);this.Ab.fill(0);this.Fb.fill(0);this.Aall=0;this.Fall=0;this.events.push([t,'food',ystarNew])}
+   if(this.pedalEst===this.ystar)this.pedalEst=-1;
+  }
+  if(t%10!==0||this.ystar<0)return;
+  const NPn=NP,base=this.Fall/Math.max(this.Aall,1),old=this.pedalEst;
+  let nc=0;
+  for(let p=0;p<NPn;p++){
+   const rateB=(this.Fb[p]+P.k0*base)/(this.Ab[p]+P.k0),rest=(this.Fall-this.Fb[p]+P.k0*base)/Math.max(this.Aall-this.Ab[p]+P.k0,1);
+   const h=this.Ab[p]>=P.a_min&&p!==this.nestPl&&p!==this.ystar;this.have[p]=h?1:0;if(h)nc++;
+   this.lift[p]=(h&&this.Fall>=1)?(rateB-rest)/Math.max(base,1e-3):0;
+  }
+  let ps=0,qm=-1;for(let p=0;p<NPn;p++){const q=(p===this.nestPl||p===this.ystar)?0:this.Q[p];if(q>qm){qm=q;ps=p}}
+  if(this.pedalEst<0){if(qm>=P.q_on)this.pedalEst=ps}
+  else{if(ps!==this.pedalEst&&qm>this.Q[this.pedalEst]+P.q_on)this.pedalEst=ps;else if(this.Q[this.pedalEst]<P.q_off){const paying=(t-this.pedSinceY>=P.y_age)&&this.xq>=4&&(this.yq-this.fPre)/this.xq>=P.y_min;if(!paying)this.pedalEst=-1}}
+  for(let p=0;p<NPn;p++){this.best[p]=this.lift[p];this.tested[p]=this.have[p]}this.thr=1;
+  if(this.pedalEst!==old)this.events.push([t,'pedal',this.pedalEst]);
  }
  covOf(b){return Math.min(1,(this.repAll.get(b)||0)/Math.max(this.gateOut.get(b)||0,1))}
  occGet(b){ // ряд посещений блока-времени b: камера или (5A.1) отчёты, делённые на долю отчитавшихся
@@ -425,12 +522,12 @@ function formatSpeed(s){
  if(Number.isInteger(n))return '1 тик / '+n+' '+kadrov(n);
  return s.toFixed(2)+' тика/кадр';
 }
-let col=null,regOn=true,playing=false,speed=1/16,ctrl=false,showTrail=true,showCorr=true,adaptive=true,pathSensor=true,pedalDead=false,banner='',bannerUntil=0;
+let col=null,regOn=true,playing=false,speed=1/16,ctrl=false,showTrail=true,showCorr=true,adaptive=true,pathSensor=true,conSensor=false,pedalDead=false,banner='',bannerUntil=0;
 let swapped=false,tickAccum=0,interp=0,picked=-1;
 let drag=null; // {k, from:'map'|'heat', dx, dy}
 
 function newColony(seed){
- col=new Colony(seed==null?1000+Math.floor(Math.random()*1e6):seed,{control:ctrl,adaptive:adaptive,pedalDead:pedalDead,reg4c:regOn,path:pathSensor});
+ col=new Colony(seed==null?1000+Math.floor(Math.random()*1e6):seed,{control:ctrl,adaptive:adaptive,pedalDead:pedalDead,reg4c:regOn,path:pathSensor,contrast:conSensor});
  swapped=false;tickAccum=0;interp=0;picked=-1;lastEv=0;drag=null;
  say('Колония только что вылупилась: ищет, где еда',200);
 }
@@ -627,7 +724,8 @@ function updateInfo(){
  if(col.pedalEst>=0){const ok=beliefOk();b='Колония считает: педаль = '+describePlace(col.pedalEst)+' '+(ok?'✓ верно':'✗ устарело или не туда');color=ok?'#1f9d55':'#c0392b'}
  else{b='Колония пока не знает, где педаль';color='#666'}
  $('belief').textContent=b;$('belief').style.color=color;
- const foodLine=col.ystar>=0?('еда найдена: '+describePlace(col.ystar)+(foodOk()?'':' (уже не там)')+' · сборщиков в команде '+Math.round(col.nh)+' · оценка лага '+(col.lagEst*P.bin)+' тиков'):'еда пока не найдена';
+ const foodLine=col.ystar>=0?('еда найдена: '+describePlace(col.ystar)+(foodOk()?'':' (уже не там)')+' · сборщиков в команде '+Math.round(col.nh)+(col.con?(' · разведчиков отправлено '+col.nMis+', сообщений о кворуме '+col.nQuor):(' · оценка лага '+(col.lagEst*P.bin)+' тиков'))):'еда пока не найдена';
+ $('conNote').style.display=col.con?'block':'none';
  $('food').textContent=foodLine;
  const fpS=col.fracPedal.slice(-100).reduce((a,b)=>a+b,0)/Math.max(1,Math.min(100,col.fracPedal.length)),fdS=col.foodHist.slice(-200).reduce((a,b)=>a+b,0)/Math.max(1,Math.min(200,col.foodHist.length));
  $('info').innerHTML=`тик <b>${col.t}</b><br>на педали: ${(fpS*100).toFixed(0)}%<br>еда/тик: ${fdS.toFixed(2)}<br>сироп у кормушки: ${col.syrup.toFixed(1)}<br>несут: ${col.nCarry}<br>гарнизон: ${col.nA}<br>сборщики: ${col.nH}${col.opts.reg4c&&col.ffOn?' (план '+col.nFF.toFixed(0)+')':''}<br>свободные: ${col.nFree}<br>порог значимости: ${col.thr.toFixed(2)}<br>уверенность: ${(col.conf*100).toFixed(0)}%`;
@@ -715,7 +813,8 @@ $('speed').oninput=e=>setSpeed(sliderToSpeed(+e.target.value),false);
 $('cTrail').onchange=e=>showTrail=e.target.checked;$('cCorr').onchange=e=>showCorr=e.target.checked;
 $('cCtrl').onchange=e=>{ctrl=e.target.checked;col.opts.control=ctrl;say(ctrl?'Контроль: сироп капает случайно, независимо от муравьёв':'Сироп снова зависит от муравьёв на педали',200)};
 $('cAdapt').onchange=e=>{adaptive=e.target.checked;col.opts.adaptive=adaptive;say(adaptive?'Адаптивное убеждение включено: гистерезис и сюрприз':'Адаптивное убеждение выключено: уверенность снимается сразу, как корреляция падает',200)};
-$('cPath').onchange=e=>{pathSensor=e.target.checked;playing=false;$('bPlay').textContent='▶ Играть';newColony();say(pathSensor?'Сенсор: память пути, камеры нет. Симуляция начата заново':'Сенсор: камера. Симуляция начата заново',250)};
+$('cCon').onchange=e=>{conSensor=e.target.checked;if(conSensor){pathSensor=true;$('cPath').checked=true}playing=false;$('bPlay').textContent='▶ Играть';newColony();say(conSensor?'Решение: контраст + кворум, без перестановочного теста. Симуляция начата заново':'Решение: перестановочный тест (5A.1). Симуляция начата заново',250)};
+$('cPath').onchange=e=>{pathSensor=e.target.checked;if(!pathSensor&&conSensor){conSensor=false;$('cCon').checked=false}playing=false;$('bPlay').textContent='▶ Играть';newColony();say(pathSensor?'Сенсор: память пути, камеры нет. Симуляция начата заново':'Сенсор: камера. Симуляция начата заново',250)};
 $('cReg').onchange=e=>{regOn=e.target.checked;col.opts.reg4c=regOn;say(regOn?'Регулятор 4c: вахта из резерва, сборщики по упреждающей оценке':'Обычный регулятор: сборщики и вахта делят общий пул — возможны автоколебания',200)};
 $('cDead').onchange=e=>{pedalDead=e.target.checked;col.opts.pedalDead=pedalDead;say(pedalDead?'Педаль сломана: сироп больше не капает. Заметит ли колония?':'Педаль снова работает',200)};
 
@@ -793,6 +892,23 @@ if(location.search.indexOf('pathtest')>=0){
  res.colPathOff=col.path;res.tickAfterOff=col.t;res.playingAfterOff=playing;
  const pre=document.createElement('pre');pre.id='pathtest';pre.textContent=JSON.stringify(res);document.body.appendChild(pre);
  return;
+}
+if(location.search.indexOf('contest')>=0){
+ // UI-тест 5A.2: переключатель есть, при включении сенсор — память пути, симуляция на паузе с тика 0; за прогон камера и ряды не читаются
+ const res={present:!!$('cCon'),defaultOn:$('cCon').checked};
+ $('cCon').checked=true;$('cCon').dispatchEvent(new Event('change'));
+ res.con=col.con;res.path=col.path;res.pathBox=$('cPath').checked;res.tick0=col.t;res.playing=playing;
+ NoCameraLog.hits=0;NoCameraLog.seriesHits=0;newColony(1000);for(let k=0;k<2500;k++)col.step();
+ res.cameraHits=NoCameraLog.hits;res.seriesHits=NoCameraLog.seriesHits;res.belief=col.pedalEst>=0&&beliefOk();res.pedalEst=col.pedalEst;
+ handleEvents();drawMap();drawHeat();drawChart();updateInfo();res.err=$('err').textContent;res.note=$('conNote').style.display;
+ $('cCon').checked=false;$('cCon').dispatchEvent(new Event('change'));res.conAfterOff=col.con;res.tickAfterOff=col.t;res.playingAfterOff=playing;
+ const pre=document.createElement('pre');pre.id='contest';pre.textContent=JSON.stringify(res);document.body.appendChild(pre);
+ return;
+}
+if(location.search.indexOf('conshot')>=0){
+ $('cCon').checked=true;conSensor=true;pathSensor=true;$('cPath').checked=true;lastEv=0;newColony(1000);for(let k=0;k<2400;k++)col.step();
+ setSpeed(1/8);playing=false;$('bPlay').textContent='▶ Играть';handleEvents();$('banner').style.display='none';
+ drawMap();drawHeat();drawChart();updateInfo();return;
 }
 if(location.search.indexOf('pathshot')>=0){
  $('cPath').checked=true;pathSensor=true;lastEv=0;newColony(1000);for(let k=0;k<2400;k++)col.step();
