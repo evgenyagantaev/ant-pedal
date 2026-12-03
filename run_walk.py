@@ -4,7 +4,7 @@ import numpy as np, pickle, time, sys
 from multiprocessing import Pool
 from sim_walk import *
 NS = 16
-BASE = int(sys.argv[1]) if len(sys.argv) > 1 else 1000
+BASE = int(sys.argv[1]) if len(sys.argv) > 1 and sys.argv[1].isdigit() else 1000
 OUT = sys.argv[2] if len(sys.argv) > 2 else "results_walk.pkl"
 KEYS = ["frac_pedal", "frac_feeder", "food", "n_A", "n_H", "n_P", "n_free", "pedal_est", "conf", "dith_amp", "n_h_target", "qema", "syrup_prod", "n_cand"]
 C4 = dict(reg_ff=True, garr_res=-1.0, ki=0.1)
@@ -14,7 +14,7 @@ VAR = {"4b": dict(adapt=2), "4c": dict(adapt=2, **C4),
        "4b_nodith": dict(adapt=2, dither_on=False), "4b_noprobe": dict(adapt=2, probes=False),
        "4b_noint": dict(adapt=2, dither_on=False, probes=False),
        "4b_allvis": dict(adapt=2, vis_class="all"), "4c_allvis": dict(adapt=2, vis_class="all", **C4)}
-if len(sys.argv) > 3: VAR = {k: v for k, v in VAR.items() if k in sys.argv[3].split(",")}
+if __name__ == "__main__" and len(sys.argv) > 3: VAR = {k: v for k, v in VAR.items() if k in sys.argv[3].split(",")}
 def job(a):
     name, kw, s = a
     o = run(PW(**kw), BASE + s)
