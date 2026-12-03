@@ -1,5 +1,5 @@
 // Проверка JS-ядра из ants_arch4.html в node (без DOM): прогон с реверсалом и контроль.
-// Мир без остановок, правило подсчёта «только свободные + вахта в своём блоке», без проб и дизера; как в HTML по умолчанию: adaptive + регулятор 4c.
+// Мир без остановок, правило подсчёта «только свободные + вахта в своём блоке», без проб и дизера; adaptive + регулятор 4c, сенсор камера (в HTML по умолчанию — память пути, её проверяет test_core_path.js). Окно K=60.
 const fs=require('fs');const html=fs.readFileSync(__dirname+'/ants_arch4.html','utf8');
 const core=html.match(/<script id="core">([\s\S]*?)<\/script>/)[1];
 const {Colony,P}=new Function(core+';return {Colony,P};')();

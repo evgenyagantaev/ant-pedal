@@ -4,6 +4,9 @@ const core=html.match(/<script id="core">([\s\S]*?)<\/script>/)[1];
 const {Colony,P,NoCameraLog}=new Function(core+';return {Colony,P,NoCameraLog};')();
 let fail=0;const chk=(name,ok,info)=>{console.log((ok?'ok  ':'FAIL')+' '+name+(info!==undefined?'  '+info:''));if(!ok)fail++};
 const mean=a=>a.reduce((p,q)=>p+q,0)/a.length;
+chk('окно корреляции K=60 (камера и память пути)',P.K===60,'K='+P.K);
+const cam0=new Colony(1000,{adaptive:true,reg4c:true});chk('камера использует то же окно K',cam0.Kwin===60,'Kwin='+cam0.Kwin);
+const path0=new Colony(1000,{adaptive:true,reg4c:true,path:true});chk('память пути использует то же окно K',path0.Kwin===60,'Kwin='+path0.Kwin);
 // 1. камера в режиме 5A.1 недоступна: заглушка бросает ошибку на любое обращение, за целый прогон обращений не было
 const c=new Colony(1000,{adaptive:true,reg4c:true,path:true});
 let threw=false;try{c.occBins.get(0)}catch(e){threw=true}
