@@ -1,0 +1,34 @@
+# raw simulation time series (too large for git; regenerate with run_*.py)
+*.pkl
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv/
+venv/
+env/
+
+# Node / tooling
+node_modules/
+.cache/
+.npm/
+
+# Build / OS / editor
+dist/
+build/
+out/
+.ipynb_checkpoints/
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*~
+*.swp
+
+# runtime logs
+*.log

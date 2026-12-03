@@ -1,0 +1,781 @@
+<!DOCTYPE html>
+<html lang="ru"><head><meta charset="utf-8"><title>Муравейник-машина (АРХ 4) — живая симуляция</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:#fbfaf6;color:#222}
+#wrap{display:flex;flex-wrap:wrap;gap:14px;padding:12px;max-width:1280px;margin:0 auto}
+#left{position:relative;align-self:flex-start}
+canvas{display:block}
+#map{border:3px solid #8a7a5a;border-radius:6px;background:#efe6d2}
+#banner{position:absolute;left:50%;bottom:22px;transform:translateX(-50%);background:rgba(30,30,30,.88);color:#fff;font-weight:700;font-size:17px;padding:9px 16px;border-radius:10px;display:none;max-width:90%;text-align:center}
+#right{flex:1;min-width:420px}
+h1{font-size:19px;margin:2px 0 8px}
+.row{margin:6px 0}
+button{font-size:14px;padding:6px 11px;border-radius:7px;border:1px solid #999;background:#fff;cursor:pointer}
+button:hover{background:#eef}
+#belief{font-weight:700;font-size:15px;margin:8px 0 2px}
+.small{font-size:12.5px;color:#444}
+.leg span{display:inline-block;width:11px;height:11px;border-radius:50%;margin:0 4px 0 10px;vertical-align:-1px}
+label{margin-right:12px;font-size:14px;white-space:nowrap}
+#info{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px;line-height:1.5}
+.cvs{display:flex;gap:10px;align-items:flex-start;margin-top:6px}
+#err{color:#c00;font-weight:700}
+#map,#heat{user-select:none;-webkit-user-select:none;touch-action:none}
+#heat{border:1px solid #888;border-radius:4px}
+#map.grab,#heat.grab{cursor:grab}
+#map.dragging,#heat.dragging{cursor:grabbing}
+#speed{vertical-align:middle;width:220px}
+#pick{display:none;margin-top:8px;background:#fff8e0;border:1px solid #e0c060;border-radius:7px;padding:7px 10px;font-size:13px;line-height:1.45}
+#pick b{font-weight:700}
+button#bSlow{background:#e8f6ee}
+button#bSlow:hover{background:#d4eedd}
+.hint{font-size:12.5px;color:#444;margin:4px 0 2px}
+</style></head><body>
+<div id="wrap">
+ <div id="left"><canvas id="map" width="656" height="656"></canvas><div id="banner"></div></div>
+ <div id="right">
+  <h1>Муравейник-машина (АРХ 4): живая симуляция</h1>
+  <div class="row">
+   <button id="bPlay">▶ Играть</button>
+   <button id="bSwap">⇄ Поменять педаль и кормушку</button>
+   <button id="bReset">↺ Сначала</button>
+  </div>
+  <div class="row">
+   <button id="bSlow" type="button">Медленно</button>
+   <label>Скорость: <input type="range" id="speed" min="0" max="100" value="0"> <b id="speedV">1 тик / 16 кадров</b></label>
+  </div>
+  <div class="hint">В медленном режиме муравьи крупнее, ход между клетками сглаживается. Педаль (A) и кормушку (B) можно перетащить мышью по полю или по карте справа — они встают только ровно в блок 5×5, по которому считаются корреляции. Колония об этом не узнает и должна найти их заново.</div>
+  <div class="row">
+   <label><input type="checkbox" id="cTrail" checked> следы феромона</label>
+   <label><input type="checkbox" id="cCorr" checked> карта корреляций поверх поля</label>
+   <label><input type="checkbox" id="cCtrl"> контроль: случайный сироп</label>
+   <label title="АРХ 4b без проб и дизера: убеждение держится по гистерезису (снимается только после многих незначимых проверок подряд); сюрприз (еда не идёт, хотя вахта на педали) сбрасывает уверенность"><input type="checkbox" id="cAdapt" checked> адаптивное убеждение (4b)</label>
+   <label title="Педаль перестаёт давать сироп: проверка, замечает ли колония"><input type="checkbox" id="cDead"> педаль сломана</label>
+  </div>
+  <div class="row">
+   <label title="АРХ 4c: вахта набирается из своего резерва, число сборщиков задаётся заранее по ожидаемому сиропу, очередь у кормушки даёт только медленную ограниченную поправку. Гасит регулярные автоколебания с периодом 150–200 тиков, которые даёт обычный регулятор без упреждения (снять — вернуть его)"><input type="checkbox" id="cReg" checked> регулятор сборщиков 4c (без автоколебаний)</label>
+  </div>
+  <div id="belief">…</div><div class="small" id="food">…</div>
+  <div class="cvs"><canvas id="heat" width="190" height="190" title="Перетащите зоны A и B"></canvas>
+   <div id="info"></div></div>
+  <div class="small">карта корреляций 9×9 (все 81 блок 5×5): «сколько муравьёв <b>прошло</b> через блок → еда в кормушке»; считаются свободные муравьи везде, а вахта — только внутри блока педали (не в пути); несущие и сборщики — никогда. Цвет — корреляция в долях порога значимости (перестановочный максимум по всем блокам): тёмно-красное — выше порога, розовое — ниже, но положительная, голубое — отрицательная, серое — блок не проверялся (кормушка, гнездо или туда никто не заходил). Сюда тоже можно перетащить A и B: зона занимает ровно один блок. На гнездо и на чужой блок поставить нельзя, крайние неполные блоки тоже нельзя.</div>
+  <div id="pick"></div>
+  <div class="row small leg"><span style="background:#e8731a"></span>несёт сироп<span style="background:#1f9d55"></span>гарнизон педали<span style="background:#2a6fdb"></span>сборщики<span style="background:#777"></span>свободные</div>
+  <canvas id="chart" width="560" height="250" style="margin-top:8px"></canvas>
+  <div class="small">Оранжевое поле — феромон еды; золотая заливка зоны-кормушки — запас сиропа. Зелёная рамка — педаль (каждый муравей на её клетках, в том числе пробегающий, заставляет капать сироп в кормушку; никто нигде не останавливается, гарнизон ходит дозором внутри блока), жёлтая — кормушка. ⭐ — где колония считает педаль, зелёное кольцо — где она нашла еду.
+  Это упрощённый порт <code>sim_walk.py</code> (датчик «камера»; тот же мир и правила; числа в виде могут отличаться от Python-версии из-за другого генератора случайных чисел).</div>
+  <div id="err"></div>
+ </div>
+</div>
+
+<script id="core">
+// ===================== ЯДРО: мир и муравейник-машина (порт sim_walk.py, мир без остановок) =====================
+function mulberry32(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+const L=41,N=100,NB=9,NP=81;
+const P={zone_dist:10,zone_r:2,c_syrup:0.1,syrup_cap:30,kp:1.5,kh:3.0,gamma:5.0,q_food:1.0,evap:0.003,diff:0.1,Tmax:10,
+ bin:10,K:120,Lm:8,hp:13,ev_tau:6,ev_on:0.05,ev_off:-0.1,W_rep:60,tau_reg:300,n_shift:60,alpha_sig:0.995,M_frac:0.85,n_h0:40,q_ref:4,k_h:0.3,k_up:1.5,
+ rec_rate:5,
+ // адаптивное убеждение (АРХ 4b): гистерезис и сюрприз; пробы и дизер убраны
+ conf_hi:0.25,hyst_n:24,hyst_pause_occ:4,sur_frac:0.35,sur_n:6,sur_tau_f:40,sur_tau_s:400,sur_age:400,ki:0.1,i_max:15,
+ // мир без остановок (как в sim_walk.py, датчик «камера»)
+ p_home:0.01,wait_pass:3,T_duty:150,patrol_kp:0.5,q_ref_pass:10};
+const DR=[-1,-1,-1,0,0,1,1,1], DC=[-1,0,1,-1,1,-1,0,1];
+const DN=DR.map((r,i)=>{const n=Math.hypot(r,DC[i]);return [r/n,DC[i]/n]});
+const placeOf=(r,c)=>Math.floor((r+2)/5)*NB+Math.floor((c+2)/5);
+const placeCenter=i=>[Math.min(5*Math.floor(i/NB),40),Math.min(5*(i%NB),40)];
+const placeFits=pl=>{const pr=Math.floor(pl/NB),pc=pl%NB;return pr>=1&&pr<=7&&pc>=1&&pc<=7}; // полный блок 5×5 внутри поля (не край)
+const snapPlace=(r,c)=>placeOf(Math.max(0,Math.min(L-1,Math.round(r))),Math.max(0,Math.min(L-1,Math.round(c))));
+const snapCenter=(r,c)=>placeCenter(snapPlace(r,c));
+
+class Colony{
+ constructor(seed,opts){
+  this.seed=seed;this.rnd=mulberry32(seed);this.opts=Object.assign({control:false,controlRate:2.2,adaptive:false,pedalDead:false,reg4c:false},opts||{});
+  const nest=[20,20];this.nest=nest;this.nestPl=placeOf(20,20);
+  this.zc=[[20,20-P.zone_dist],[20,20+P.zone_dist]];
+  this.zoneMap=new Int8Array(L*L).fill(-1);
+  this.zc.forEach((z,k)=>{for(let r=z[0]-P.zone_r;r<=z[0]+P.zone_r;r++)for(let c=z[1]-P.zone_r;c<=z[1]+P.zone_r;c++)this.zoneMap[r*L+c]=k});
+  this.zpl=this.zc.map(z=>placeOf(z[0],z[1]));
+  this.pedal=0;this.t=0;
+  const n=N;this.r=new Int16Array(n).fill(20);this.c=new Int16Array(n).fill(20);
+  this.rPrev=new Int16Array(n).fill(20);this.cPrev=new Int16Array(n).fill(20);
+  this.hr=new Float32Array(n);this.hc=new Float32Array(n);
+  for(let i=0;i<n;i++)this.randHead(i);
+  this.state=new Int8Array(n);this.zone=new Int8Array(n).fill(-1);this.carry=new Uint8Array(n);
+  this.kind=new Int8Array(n).fill(-1);this.tpl=new Int16Array(n).fill(-1);this.heldT=new Int32Array(n);this.duty=new Int32Array(n);this.miss=[];this.seen=new Float64Array(NP);this.pickPl=new Int16Array(n).fill(-1);this.pickT=new Int32Array(n);
+  this.T=new Float32Array(L*L);this.T2=new Float32Array(L*L);
+  this.syrup=0;this.prod=0;this.delivered=0;
+  this.occBins=new Map();this.foodBins=new Map();this.occAcc=new Float64Array(NP);
+  this.reg=new Float64Array(NP);this.dwell=new Float64Array(NP);this.regd=Math.exp(-1/P.tau_reg);
+  this.ystar=-1;this.pedalEst=-1;this.flipT=0;this.lagEst=0;this.nh=P.n_h0;this.qema=0;this.ev=new Float64Array(NP);
+  this.conf=0;this.dc=20;this.nFF=0;this.I=0;this.ffOn=false;this.demA=0;this.A0=0.30;this.cHat=0.1;this.failCnt=0;this.surCnt=0;this.pedSince=-1;this.xf=0;this.xs=0;this.ff=0;this.fs=0;this.dY=0;this.nSur=0;
+  this.best=new Float64Array(NP);this.tested=new Uint8Array(NP);this.thr=0;
+  this.fracPedal=[];this.foodHist=[];this.nA=0;this.nH=0;this.nP=0;this.nFree=N;this.nCarry=0;this.events=[];
+ }
+ rand(){return this.rnd()}
+ randn(){let u=0,v=0;while(u===0)u=this.rnd();v=this.rnd();return Math.sqrt(-2*Math.log(u))*Math.cos(2*Math.PI*v)}
+ randHead(i){const a=this.randn(),b=this.randn(),n=Math.hypot(a,b)||1;this.hr[i]=a/n;this.hc[i]=b/n}
+ randInt(a,b){return a+Math.floor(this.rnd()*(b-a))}   // [a,b)
+ poisson(l){const Lm=Math.exp(-l);let k=0,p=1;do{k++;p*=this.rnd()}while(p>Lm);return k-1}
+ shuffle(a){for(let i=a.length-1;i>0;i--){const j=Math.floor(this.rnd()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a}
+ swapRoles(){this.pedal=1-this.pedal;this.events.push([this.t,'swap'])}
+ rebuildZones(){
+  this.zoneMap.fill(-1);
+  this.zc.forEach((z,k)=>{for(let r=z[0]-P.zone_r;r<=z[0]+P.zone_r;r++)for(let c=z[1]-P.zone_r;c<=z[1]+P.zone_r;c++)if(r>=0&&r<L&&c>=0&&c<L)this.zoneMap[r*L+c]=k});
+  this.zpl=this.zc.map(z=>placeOf(z[0],z[1]));
+  for(let i=0;i<N;i++){
+   if(this.state[i]===4)this.zone[i]=this.zoneMap[this.r[i]*L+this.c[i]];
+  }
+ }
+ canPlace(k,r,c){
+  const pl=snapPlace(r,c);
+  if(!placeFits(pl))return false;
+  if(pl===this.nestPl)return false;
+  if(pl===placeOf(this.zc[1-k][0],this.zc[1-k][1]))return false;
+  return true;
+ }
+ moveZone(k,r,c){
+  const pl=snapPlace(r,c),[sr,sc]=placeCenter(pl);
+  if(!this.canPlace(k,sr,sc))return false;
+  if(this.zc[k][0]===sr&&this.zc[k][1]===sc)return true;
+  r=sr;c=sc;
+  this.zc[k]=[r,c];this.rebuildZones();this.events.push([this.t,'move',k,r,c]);return true;
+ }
+ placeOverlapsZone(pl,k){
+  if(pl<0||k<0)return false;
+  const pr=Math.floor(pl/NB),pc=pl%NB;
+  const r0=Math.max(0,5*pr-2),r1=Math.min(L-1,5*pr+2),c0=Math.max(0,5*pc-2),c1=Math.min(L-1,5*pc+2);
+  const z=this.zc[k];
+  return r0<=z[0]+P.zone_r&&r1>=z[0]-P.zone_r&&c0<=z[1]+P.zone_r&&c1>=z[1]-P.zone_r;
+ }
+ release(i){this.state[i]=0;this.kind[i]=-1;this.tpl[i]=-1;this.zone[i]=-1;this.randHead(i)}
+ step(){
+  this.rPrev.set(this.r);this.cPrev.set(this.c);
+  const t=this.t,n=N,st=this.state,zone=this.zone,carry=this.carry,kind=this.kind,tpl=this.tpl,r=this.r,c=this.c,o=this.opts;
+  const feeder=1-this.pedal;
+  // --- сироп: все на клетках педали, идущие тоже
+  const zm=this.zoneMap;
+  let npedal=0;
+  for(let i=0;i<n;i++)if(zm[r[i]*L+c[i]]===this.pedal)npedal++;
+  this.prod=o.control?this.poisson(o.controlRate):(o.pedalDead?0:P.c_syrup*npedal);
+  this.syrup=Math.min(this.syrup+this.prod,P.syrup_cap);
+  // --- кормёжка: подхват на ходу (вахта педали сироп не берёт)
+  const cand=[];
+  for(let i=0;i<n;i++)if(zm[r[i]*L+c[i]]===feeder&&!carry[i]&&kind[i]!==1)cand.push(i);
+  if(cand.length&&this.syrup>=1){
+   const k=Math.min(cand.length,Math.floor(this.syrup));this.shuffle(cand);
+   for(let j=0;j<k;j++){const i=cand[j];carry[i]=1;st[i]=1;this.syrup-=1;this.pickPl[i]=placeOf(r[i],c[i]);this.pickT[i]=t;zone[i]=-1;if(kind[i]!==2){kind[i]=-1;tpl[i]=-1}}
+  }
+  for(let i=0;i<n;i++)if(st[i]===0&&kind[i]===-1&&this.rnd()<P.p_home)st[i]=1;            // конец вылазки
+  for(let i=0;i<n;i++)if(st[i]===4&&kind[i]===1&&t-this.heldT[i]>this.duty[i])st[i]=1;  // смена вахты: домой и обратно
+  let nm=0;
+  for(let i=0;i<n;i++)if(kind[i]===2&&st[i]===4&&!carry[i]&&t-this.heldT[i]>P.wait_pass){
+   nm++;st[i]=1}
+  if(nm)this.miss.push([t,nm]);
+  // --- движение
+  const T=this.T;
+  for(let i=0;i<n;i++){
+   const s=st[i];const patrol=s===4;if(!(s===0||s===1||s===3||patrol))continue;
+   let ur,uc,kap;
+   if(s===0){ur=this.hr[i];uc=this.hc[i];kap=P.kp}
+   else if(patrol){ur=this.hr[i];uc=this.hc[i];kap=P.patrol_kp}
+   else{
+    let gr,gc;
+    if(s===3){const pc=tpl[i]>=0?placeCenter(tpl[i]):this.nest;gr=pc[0]-r[i];gc=pc[1]-c[i]}
+    else{gr=this.nest[0]-r[i];gc=this.nest[1]-c[i]}
+    const d=Math.max(Math.hypot(gr,gc),1e-9);ur=gr/d;uc=gc/d;kap=P.kh;
+   }
+   const w=new Array(8);let sum=0;
+   for(let d=0;d<8;d++){
+    const nr=r[i]+DR[d],nc=c[i]+DC[d];
+    if(nr<0||nr>=L||nc<0||nc>=L){w[d]=0;continue}
+    if(patrol&&placeOf(nr,nc)!==tpl[i]){w[d]=0;continue}   // патруль не выходит из своего блока
+    let x=Math.exp(kap*(ur*DN[d][0]+uc*DN[d][1]));
+    if(s===0)x*=Math.max(1+P.gamma*T[nr*L+nc],0.05);
+    w[d]=x;sum+=x;
+   }
+   if(sum<=0)continue;
+   let u=this.rnd()*sum,ch=7;for(let d=0;d<8;d++){u-=w[d];if(u<=0){ch=d;break}}
+   if(w[ch]===0){for(let d=7;d>=0;d--)if(w[d]>0){ch=d;break}}
+   r[i]+=DR[ch];c[i]+=DC[ch];this.hr[i]=DN[ch][0];this.hc[i]=DN[ch][1];
+  }
+  // --- прибытия
+  let delivered=0;
+  for(let i=0;i<n;i++){
+   if(st[i]===1&&r[i]===this.nest[0]&&c[i]===this.nest[1]){
+    if(carry[i]){delivered++;const b=Math.floor(this.pickT[i]/P.bin);let fb=this.foodBins.get(b);if(!fb){fb=new Float32Array(NP);this.foodBins.set(b,fb)}fb[this.pickPl[i]]+=1;this.reg[this.pickPl[i]]+=1;if(this.pickPl[i]===this.ystar)this.dY++}
+    if(carry[i])this.dc+=((t-this.pickT[i])-this.dc)/20;
+    carry[i]=0;st[i]=(kind[i]>=0)?3:0;this.randHead(i);
+   }
+  }
+  this.delivered=delivered;
+  for(let i=0;i<n;i++){
+   if(st[i]===3&&placeOf(r[i],c[i])===tpl[i]){st[i]=4;zone[i]=this.zoneMap[r[i]*L+c[i]];this.heldT[i]=t;this.duty[i]=P.T_duty+this.randInt(0,50)}
+  }
+  // --- феромон
+  for(let i=0;i<n;i++)if(st[i]===1&&carry[i])T[r[i]*L+c[i]]+=P.q_food;
+  const T2=this.T2,ev=1-P.evap;
+  for(let k=0;k<L*L;k++)T[k]*=ev;
+  for(let rr=0;rr<L;rr++)for(let cc=0;cc<L;cc++){
+   const k=rr*L+cc;
+   const nb=(rr>0?T[k-L]:0)+(rr<L-1?T[k+L]:0)+(cc>0?T[k-1]:0)+(cc<L-1?T[k+1]:0);
+   T2[k]=Math.min(Math.max(T[k]+P.diff*(nb/4-T[k]),0),P.Tmax);
+  }
+  this.T=T2;this.T2=T;
+  // --- наблюдения колонии («камера», правило подсчёта: везде только свободные; вахта — только внутри блока педали; сборщики и несущие — нигде)
+  for(let i=0;i<n;i++){if(carry[i])continue;const k=kind[i];const pl=placeOf(r[i],c[i]);if(k===-1||(k===1&&pl===tpl[i]))this.occAcc[pl]+=1}
+  for(let i=0;i<n;i++)if(st[i]===4)zone[i]=this.zoneMap[r[i]*L+c[i]];
+  for(let k=0;k<NP;k++)this.reg[k]*=this.regd;
+  if((t+1)%P.bin===0){const b=Math.floor(t/P.bin),a=new Float32Array(NP);for(let k=0;k<NP;k++){a[k]=this.occAcc[k]/P.bin;this.occAcc[k]=0}this.occBins.set(b,a)}
+  if(this.ystar>=0){let qn=0;
+   this.miss=this.miss.filter(m=>m[0]>t-20);for(const m of this.miss)qn+=m[1];
+   this.qema+=(qn-this.qema)/20}
+  // --- мозг
+  if(t%50===0&&t>=P.W_rep+Math.floor(P.K/4)*P.bin)this.brain(t);
+  // --- уверенность, ожидаемый приход еды, сюрприз (АРХ 4b)
+  const ad=o.adaptive;
+  if(this.pedalEst>=0&&this.ystar>=0){
+   if(this.pedSince<0)this.pedSince=t;
+   this.conf=Math.min(1,Math.max(0,this.ev[this.pedalEst]/P.conf_hi));
+   let occ=0;
+   for(let i=0;i<n;i++)if(kind[i]===1&&st[i]===4&&tpl[i]===this.pedalEst)occ++;   // свой наряд вахты
+   if(this.xs===0&&this.fs===0){this.xf=this.xs=occ;this.ff=this.fs=this.dY}
+   this.xf+=(occ-this.xf)/P.sur_tau_f;this.xs+=(occ-this.xs)/P.sur_tau_s;
+   this.ff+=(this.dY-this.ff)/P.sur_tau_f;this.fs+=(this.dY-this.fs)/P.sur_tau_s;
+   if(ad&&t%10===0){
+    const pred=this.fs*(this.xf/Math.max(this.xs,1e-9));
+    const bad=(t-this.pedSince>=P.sur_age)&&this.fs>0.15&&this.xf>0.4*this.xs&&this.ff<P.sur_frac*pred;
+    this.surCnt=bad?this.surCnt+1:0;
+    if(this.surCnt>=P.sur_n){ // еда не идёт, хотя вахта на месте: убеждение сброшено, старые данные не годятся
+     this.events.push([t,'surprise']);this.nSur++;
+     this.pedalEst=-1;this.ev.fill(0);this.flipT=t;this.failCnt=0;this.surCnt=0;this.conf=0;
+    }
+   }
+  }else{this.pedSince=-1;this.conf=0;this.surCnt=0;this.xf=this.xs=this.ff=this.fs=0}
+  this.dY=0;
+  // --- диспетчер
+  const M=P.M_frac*N,R4=!!o.reg4c;
+  let nhCap=M;
+  if(R4){if(this.pedalEst<0)this.A0=0.30;nhCap=Math.min(M,0.95*N-this.A0*N)}
+  if(this.ystar>=0&&t%10===0){const e=P.q_ref_pass-this.qema;
+   const useFF=R4&&this.pedalEst>=0&&this.fs>0.05&&this.xs>1.0;
+   if(useFF){ // 4c: упреждающая оценка числа сборщиков + медленная ограниченная поправка по очереди; вахта из своего резерва
+    this.cHat=Math.min(Math.max(this.fs/this.xs,0.02),0.3);
+    this.nFF=this.cHat*this.demA*(2*this.dc+4);
+    const r_=this.cHat*(2*this.dc+4);
+    this.A0+=(Math.min(Math.max((0.95*N-8)/(1+r_)/N,0.12),0.5)-this.A0)/5;
+    nhCap=Math.min(M,0.95*N-this.A0*N);
+    if(!this.ffOn){this.I=this.nh-this.nFF;this.ffOn=true}
+    const cmd=this.nFF+this.I;
+    if((cmd>0&&cmd<nhCap)||(cmd<=0&&e<0)||(cmd>=nhCap&&e>0))this.I=Math.min(Math.max(this.I+P.ki*Math.min(Math.max(e,-10),4),-P.i_max),P.i_max);
+    this.nh=Math.min(Math.max(this.nFF+this.I,0),nhCap);
+   }else{this.ffOn=false;this.nFF=0;this.nh=Math.min(Math.max(this.nh+(e>0?P.k_up:P.k_h)*Math.min(Math.max(e,-10),4),0),R4?nhCap:M)}
+  }
+  const dem=new Map();
+  if(this.ystar>=0)dem.set(2*100+this.ystar,Math.round(this.nh));
+  if(this.pedalEst>=0&&this.ystar>=0){const baseA=R4?this.A0*N:Math.max(M-this.nh,0);const dA=Math.max(0,Math.min(Math.round(baseA),0.95*N-this.nh));dem.set(1*100+this.pedalEst,dA);this.demA=dA}else this.demA=0;
+  const cur=new Map();
+  for(let i=0;i<n;i++)if(kind[i]>=0){const key=kind[i]*100+tpl[i];if(!cur.has(key))cur.set(key,[]);cur.get(key).push(i)}
+  for(const [key,lst] of cur){
+   const ex=lst.length-(dem.get(key)||0);
+   if(ex>0){const en=this.shuffle(lst.filter(i=>st[i]===3)),hd=this.shuffle(lst.filter(i=>st[i]===4));const order=en.concat(hd);for(let j=0;j<Math.min(ex,order.length);j++)this.release(order[j])}
+  }
+  const cnt=new Map();for(const key of dem.keys())cnt.set(key,0);
+  for(let i=0;i<n;i++)if(kind[i]>=0){const key=kind[i]*100+tpl[i];if(cnt.has(key))cnt.set(key,cnt.get(key)+1)}
+  let budget=P.rec_rate;
+  const keys=[...dem.keys()].sort((a,b)=>(Math.floor(a/100)!==2)-(Math.floor(b/100)!==2));
+  for(const key of keys){
+   const def=dem.get(key)-cnt.get(key);if(def<=0||budget<=0)continue;
+   const free=[];for(let i=0;i<n;i++)if(st[i]===0&&kind[i]===-1)free.push(i);
+   if(!free.length)break;
+   free.sort((a,b)=>Math.hypot(r[a]-20,c[a]-20)-Math.hypot(r[b]-20,c[b]-20));
+   const take=Math.min(def,budget,free.length);
+   for(let j=0;j<take;j++){const i=free[j];kind[i]=Math.floor(key/100);tpl[i]=key%100;st[i]=3}
+   budget-=take;
+  }
+  // --- метрики
+  let fp=0,na=0,nh=0,np=0,nf=0,nc=0;
+  for(let i=0;i<n;i++){
+   if(zm[r[i]*L+c[i]]===this.pedal)fp++;
+   if(carry[i])nc++;if(kind[i]===1)na++;else if(kind[i]===2&&!carry[i])nh++;else if(!carry[i]&&kind[i]===-1)nf++;
+  }
+  this.nA=na;this.nH=nh;this.nP=np;this.nFree=nf;this.nCarry=nc;
+  this.fracPedal.push(fp/N);this.foodHist.push(delivered);
+  this.t++;
+ }
+ brain(t){
+  const ystarNew=(()=>{let m=0,a=-1;for(let k=0;k<NP;k++)if(this.reg[k]>m){m=this.reg[k];a=k}return m>0.02?a:-1})();
+  if(ystarNew!==this.ystar){this.ystar=ystarNew;this.ev.fill(0);this.failCnt=0;this.flipT=t;this.events.push([t,'food',ystarNew])}
+  if(this.pedalEst===this.ystar)this.pedalEst=-1;
+  if(this.ystar<0)return;
+  const bEnd=Math.floor((t-P.W_rep)/P.bin),b0=Math.max(0,bEnd-P.K,Math.floor(this.flipT/P.bin)+1),K=bEnd-b0;
+  if(K<Math.max(30,2*P.Lm+14))return;
+  const ys=this.ystar,zero=new Float32Array(NP);
+  // X[b][p], f[b]
+  const X=[],f=new Float64Array(K);
+  for(let b=0;b<K;b++){const a=this.occBins.get(b0+b);const row=new Float64Array(NP);if(a)for(let p=0;p<NP;p++)row[p]=a[p];row[ys]=0;row[this.nestPl]=0;X.push(row);const fb=this.foodBins.get(b0+b);f[b]=fb?fb[ys]:0}
+  // старые корзины можно удалить
+  for(let p=0;p<NP;p++){let m=0;for(let b=0;b<K;b++)m+=X[b][p];this.seen[p]=m/K}
+  for(const k of this.occBins.keys())if(k<b0-5)this.occBins.delete(k);
+  for(const k of this.foodBins.keys())if(k<b0-5)this.foodBins.delete(k);
+  // высокочастотный фильтр: вычесть скользящее среднее (окно hp, края «приклеены»)
+  const w=P.hp,h=Math.floor(w/2);
+  const hp1=(get,set)=>{const arr=new Float64Array(K);for(let b=0;b<K;b++)arr[b]=get(b);const out=new Float64Array(K);
+   for(let b=0;b<K;b++){let s=0;for(let j=b-h;j<b-h+w;j++){s+=arr[Math.min(Math.max(j,0),K-1)]}out[b]=arr[b]-s/w}for(let b=0;b<K;b++)set(b,out[b])};
+  for(let p=0;p<NP;p++)hp1(b=>X[b][p],(b,v)=>{X[b][p]=v});
+  const fh=new Float64Array(K);hp1(b=>f[b],(b,v)=>{fh[b]=v});
+  // предрасчёт центрированных X по лагам
+  const Lm=P.Lm;const xc=[],xn=[];
+  for(let l=0;l<=Lm;l++){
+   const n=K-l,cc=new Float64Array(n*NP),nn=new Float64Array(NP),mu=new Float64Array(NP);
+   for(let b=0;b<n;b++)for(let p=0;p<NP;p++)mu[p]+=X[b][p];
+   for(let p=0;p<NP;p++)mu[p]/=n;
+   for(let b=0;b<n;b++)for(let p=0;p<NP;p++){const v=X[b][p]-mu[p];cc[b*NP+p]=v;nn[p]+=v*v}
+   xc.push(cc);xn.push(nn);
+  }
+  const scan=(y0,outBest)=>{ // y0 — ряд еды (длина K); возвращает максимум; при outBest заполняет best и лаги
+   let gmax=-1;
+   for(let l=0;l<=Lm;l++){
+    const n=K-l;let my=0;for(let b=0;b<n;b++)my+=y0[b+l];my/=n;
+    let yy=0;const yc=new Float64Array(n);for(let b=0;b<n;b++){yc[b]=y0[b+l]-my;yy+=yc[b]*yc[b]}
+    const dot=new Float64Array(NP),cc=xc[l];
+    for(let b=0;b<n;b++){const yb=yc[b],base=b*NP;if(yb!==0)for(let p=0;p<NP;p++)dot[p]+=cc[base+p]*yb}
+    for(let p=0;p<NP;p++){const den=Math.sqrt(xn[l][p]*yy);const cv=den>1e-9?dot[p]/den:0;if(cv>gmax)gmax=cv;
+     if(outBest&&(l===0||cv>outBest.best[p])){outBest.best[p]=cv;outBest.lag[p]=l}}
+   }
+   return gmax;
+  };
+  const ob={best:new Float64Array(NP),lag:new Int16Array(NP)};
+  scan(fh,ob);
+  const nm=[];const roll=new Float64Array(K);
+  for(let j=0;j<P.n_shift;j++){const s=this.randInt(Lm+5,K-Lm-5);for(let i=0;i<K;i++)roll[i]=fh[((i-s)%K+K)%K];nm.push(scan(roll,null))}
+  nm.sort((a,b)=>a-b);const pos=(nm.length-1)*P.alpha_sig,lo=Math.floor(pos),q=nm[lo]+(nm[Math.min(lo+1,nm.length-1)]-nm[lo])*(pos-lo);
+  const thr=Math.max(q,0.15);this.thr=thr;
+  for(let p=0;p<NP;p++){this.best[p]=ob.best[p];let sd=0,m=0;for(let b=0;b<K;b++)m+=X[b][p];m/=K;for(let b=0;b<K;b++)sd+=(X[b][p]-m)**2;this.tested[p]=Math.sqrt(sd/K)>1e-6?1:0;
+   this.ev[p]+=((ob.best[p]-thr)-this.ev[p])/P.ev_tau}
+  let ps=0;for(let p=1;p<NP;p++)if(this.ev[p]>this.ev[ps])ps=p;
+  const old=this.pedalEst;
+  if(this.pedalEst<0){if(this.ev[ps]>P.ev_on)this.pedalEst=ps}
+  else if(this.ev[ps]>this.ev[this.pedalEst]+0.05&&this.ev[ps]>P.ev_on)this.pedalEst=ps;
+  else if(!this.opts.adaptive){if(this.ev[this.pedalEst]<P.ev_off)this.pedalEst=-1}
+  else{ // гистерезис: убеждение снимается только после hyst_n незначимых проверок подряд, и только пока на педали есть вахта
+   let so=0,cn=0;for(let b=Math.max(bEnd-20,0);b<bEnd;b++){const a=this.occBins.get(b);so+=a?a[this.pedalEst]:0;cn++}
+   if(cn>0&&so/cn>=P.hyst_pause_occ)this.failCnt=ob.best[this.pedalEst]<thr?this.failCnt+1:0;
+   if(this.failCnt>=P.hyst_n)this.pedalEst=-1;
+  }
+  if(this.pedalEst<0)this.failCnt=0;
+  if(this.pedalEst!==old)this.events.push([t,'pedal',this.pedalEst]);
+  if(this.pedalEst>=0)this.lagEst=ob.lag[this.pedalEst];
+ }
+}
+if(typeof module!=='undefined')module.exports={Colony,P};
+</script>
+
+<script id="ui">
+(function(){
+if(typeof document==='undefined')return;
+const $=id=>document.getElementById(id);
+const errEl=$('err');window.addEventListener('error',e=>{errEl.textContent='Ошибка JS: '+e.message});
+const S=16,cv=$('map'),g=cv.getContext('2d'),hc=$('heat'),hg=hc.getContext('2d'),ch=$('chart'),cg=ch.getContext('2d');
+const SPEED_MIN=1/16,SPEED_MAX=40;
+function sliderToSpeed(v){return SPEED_MIN*Math.pow(SPEED_MAX/SPEED_MIN,v/100)}
+function speedToSlider(s){return 100*Math.log(Math.max(s,SPEED_MIN)/SPEED_MIN)/Math.log(SPEED_MAX/SPEED_MIN)}
+function kadrov(n){const m=n%100,m1=n%10;if(m>=11&&m<=14)return 'кадров';if(m1===1)return 'кадр';if(m1>=2&&m1<=4)return 'кадра';return 'кадров'}
+function tikov(n){const m=n%100,m1=n%10;if(m>=11&&m<=14)return 'тиков';if(m1===1)return 'тик';if(m1>=2&&m1<=4)return 'тика';return 'тиков'}
+function formatSpeed(s){
+ if(s>=0.95){const n=s>=10?Math.round(s):Math.round(s*10)/10;return n+' '+tikov(Math.round(n))+'/кадр'}
+ const inv=1/s;const n=Math.abs(inv-Math.round(inv))<0.08?Math.round(inv):Math.round(inv*10)/10;
+ if(Number.isInteger(n))return '1 тик / '+n+' '+kadrov(n);
+ return s.toFixed(2)+' тика/кадр';
+}
+let col=null,regOn=true,playing=false,speed=1/16,ctrl=false,showTrail=true,showCorr=true,adaptive=true,pedalDead=false,banner='',bannerUntil=0;
+let swapped=false,tickAccum=0,interp=0,picked=-1;
+let drag=null; // {k, from:'map'|'heat', dx, dy}
+
+function newColony(seed){
+ col=new Colony(seed==null?1000+Math.floor(Math.random()*1e6):seed,{control:ctrl,adaptive:adaptive,pedalDead:pedalDead,reg4c:regOn});
+ swapped=false;tickAccum=0;interp=0;picked=-1;lastEv=0;drag=null;
+ say('Колония только что вылупилась: ищет, где еда',200);
+}
+function say(s,ticks){banner=s;bannerUntil=(col?col.t:0)+ticks;const b=$('banner');b.textContent=s;b.style.display='block'}
+let lastEv=0;
+function handleEvents(){
+ for(;lastEv<col.events.length;lastEv++){const e=col.events[lastEv];
+  if(e[1]==='food')say(e[2]>=0?'Колония нашла еду: место записано в реестр кормёжки':'Реестр забыл кормушку',160);
+  else if(e[1]==='pedal')say(e[2]>=0?'Колония нашла педаль: «стоишь здесь — еда там»':'Колония потеряла уверенность в педали',160);
+  else if(e[1]==='surprise')say('Сюрприз: вахта на педали, а еда не идёт. Колония снимает убеждение и ищет заново',240);
+  else if(e[1]==='swap')say('Педаль и кормушка поменялись местами!',220);
+  else if(e[1]==='move')say((e[2]===col.pedal?'Педаль':'Кормушку')+' переместили. Колония об этом не знает и должна найти место заново.',240);}
+ if(col.t>bannerUntil)$('banner').style.display='none';
+}
+function describePlace(pl){
+ if(pl<0)return 'неизвестно';
+ return 'блок ('+Math.floor(pl/NB)+', '+(pl%NB)+')';
+}
+function beliefOk(){return col.pedalEst>=0&&col.placeOverlapsZone(col.pedalEst,col.pedal)}
+function foodOk(){return col.ystar>=0&&col.placeOverlapsZone(col.ystar,1-col.pedal)}
+function hash2(i){return [((Math.imul(i,2654435761)>>>0)%1000)/1000,((Math.imul(i,40503)+7)%997)/997]}
+function antXY(i,alpha){
+ const r=col.rPrev[i]+(col.r[i]-col.rPrev[i])*alpha;
+ const c=col.cPrev[i]+(col.c[i]-col.cPrev[i])*alpha;
+ return [(c+0.5)*S,(r+0.5)*S,false,r,c];
+}
+function antColor(i){const k=col.kind[i];return col.carry[i]?'#e8731a':k===1?'#1f9d55':k===2?'#2a6fdb':'#777'}
+function antRole(i){return col.carry[i]?'несёт сироп в гнездо':col.kind[i]===1?'гарнизон педали':col.kind[i]===2?'сборщик кормушки':'свободный'}
+function antState(i){if(col.state[i]===4)return col.kind[i]===2?'в блоке кормушки':'ходит дозором в блоке задания';return ['бродит','идёт домой','в зоне','идёт на задание','на задании'][col.state[i]]||('состояние '+col.state[i])}
+
+function fieldToHeat(r,c){return [(c+2.5)/45*190,(r+2.5)/45*190]}
+function heatToField(x,y){return [y/190*45-2.5,x/190*45-2.5]}
+function localXY(el,e){const r=el.getBoundingClientRect();return [(e.clientX-r.left)*(el.width/r.width),(e.clientY-r.top)*(el.height/r.height)]}
+function zoneHitMap(r,c){
+ for(let k=0;k<2;k++)if(Math.max(Math.abs(r-col.zc[k][0]),Math.abs(c-col.zc[k][1]))<=2.6)return k;
+ return -1;
+}
+
+function star(g,x,y,r){g.beginPath();for(let i=0;i<10;i++){const a=-Math.PI/2+i*Math.PI/5,rr=i%2?r*0.42:r;g.lineTo(x+rr*Math.cos(a),y+rr*Math.sin(a))}g.closePath();g.fill();g.stroke()}
+function hexRgb(h){return [parseInt(h.slice(1,3),16),parseInt(h.slice(3,5),16),parseInt(h.slice(5,7),16)]}
+function rgbMix(h1,h2,t){const a=hexRgb(h1),b=hexRgb(h2);return 'rgb('+(a[0]+(b[0]-a[0])*t|0)+','+(a[1]+(b[1]-a[1])*t|0)+','+(a[2]+(b[2]-a[2])*t|0)+')'}
+function antScale(){if(speed<1)return 2.7;if(speed>=16)return 1.25;if(speed>=8)return 1.45;return 1.7}
+function drawAnt(g,x,y,hr,hc,opt){
+ const u=opt.scale, color=opt.color, stand=opt.stand, carry=opt.carry, picked=opt.picked, lod=opt.lod, phase=opt.phase||0;
+ const ang=Math.atan2(hr,hc);
+ g.save();g.translate(x,y);g.rotate(ang);
+ const dark='#1a110c';
+ const abdom=rgbMix(color,'#1a110c',0.18);
+ const thorax=color;
+ const head=rgbMix(color,'#1a110c',0.10);
+ const petiole=rgbMix(color,'#1a110c',0.28);
+ const halo='rgba(255,252,245,0.95)';
+ const ell=(cx,cy,rx,ry,fill,str,lw)=>{g.beginPath();g.ellipse(cx,cy,rx,ry,0,0,Math.PI*2);if(fill){g.fillStyle=fill;g.fill()}if(str){g.strokeStyle=str;g.lineWidth=lw||Math.max(0.7,u*0.16);g.stroke()}}
+ const pairs=[{x:0.4*u,rest:0.88,len:stand?0.95:1.12},{x:0.0*u,rest:1.22,len:stand?1.05:1.22},{x:-0.38*u,rest:1.82,len:stand?1.0:1.2}];
+ // светлый контур, чтобы роль была видна на зелёной педали и оранжевом феромоне
+ ell(-1.95*u,0,1.62*u,1.10*u,null,halo,Math.max(1.8,u*0.42));
+ ell(0.12*u,0,0.88*u,0.76*u,null,halo,Math.max(1.6,u*0.38));
+ ell(1.28*u,0,0.74*u,0.66*u,null,halo,Math.max(1.5,u*0.36));
+ g.strokeStyle=dark;g.lineCap='round';g.lineJoin='round';
+ g.lineWidth=Math.max(0.7,u*(lod?0.2:0.23));
+ for(const side of [-1,1]){
+  for(let p=0;p<3;p++){
+   const trip=side<0?p%2===0:p%2===1;
+   const sw=stand?0:Math.sin(phase+(trip?0:Math.PI))*0.3;
+   const hipX=pairs[p].x, hipY=side*0.32*u;
+   const a=side*pairs[p].rest+side*sw;
+   const len1=pairs[p].len*u*(lod?0.72:0.52), len2=lod?0:pairs[p].len*u*0.52;
+   const kx=hipX+Math.cos(a)*len1, ky=hipY+Math.sin(a)*len1;
+   g.beginPath();g.moveTo(hipX,hipY);g.lineTo(kx,ky);
+   if(!lod){const a2=a+side*(0.5+0.1*(stand?0:Math.cos(phase+(trip?0:Math.PI))));g.lineTo(kx+Math.cos(a2)*len2,ky+Math.sin(a2)*len2)}
+   g.stroke();
+  }
+ }
+ // брюшко, стебелёк, грудь, голова — цвет роли как в легенде, тёмная обводка
+ ell(-1.95*u,0,1.42*u,0.92*u,abdom,dark);
+ ell(-0.72*u,0,0.32*u,0.2*u,petiole,dark);
+ ell(0.12*u,0,0.7*u,0.58*u,thorax,dark);
+ g.fillStyle=rgbMix('#ffffff',color,0.45);g.beginPath();g.arc(0.22*u,-0.14*u,Math.max(0.8,0.18*u),0,Math.PI*2);g.fill();
+ ell(1.28*u,0,0.58*u,0.5*u,head,dark);
+ if(!lod){g.fillStyle='#0a0604';g.beginPath();g.arc(1.5*u,-0.26*u,0.1*u,0,Math.PI*2);g.arc(1.5*u,0.26*u,0.1*u,0,Math.PI*2);g.fill()}
+ g.strokeStyle=dark;g.lineWidth=Math.max(0.6,u*0.14);g.lineCap='round';
+ for(const side of [-1,1]){
+  const tw=stand?0:0.12*Math.sin(phase*1.35+side);
+  g.beginPath();g.moveTo(1.72*u,side*0.16*u);
+  if(lod)g.lineTo(2.2*u,side*0.48*u);
+  else g.quadraticCurveTo(2.15*u,side*(0.82+tw)*u,2.5*u,side*(0.42+tw)*u);
+  g.stroke();
+ }
+ if(carry){
+  const dx=2.1*u,R=Math.max(1.5,0.36*u);
+  g.fillStyle='#f2b705';g.strokeStyle='#8a6500';g.lineWidth=Math.max(0.6,u*0.1);
+  g.beginPath();g.moveTo(dx+R,0);g.bezierCurveTo(dx+R,-R*1.15,dx-R*0.55,-R*0.85,dx-R*0.2,0);g.bezierCurveTo(dx-R*0.55,R*0.85,dx+R,R*1.15,dx+R,0);
+  g.fill();g.stroke();
+ }
+ if(picked){g.strokeStyle='#ffd54f';ell(-0.25*u,0,2.45*u,1.28*u,null,'#ffd54f',Math.max(1.5,u*0.26))}
+ g.restore();
+}
+
+function drawMap(){
+ g.clearRect(0,0,cv.width,cv.height);g.fillStyle='#efe6d2';g.fillRect(0,0,cv.width,cv.height);
+ if(showTrail){for(let rr=0;rr<L;rr++)for(let cc=0;cc<L;cc++){const v=col.T[rr*L+cc];if(v>0.05){g.fillStyle=`rgba(237,115,20,${Math.min(v/7,0.5)})`;g.fillRect(cc*S,rr*S,S,S)}}}
+ if(showCorr){for(let p=0;p<NP;p++){if(!col.tested[p])continue;const v=col.best[p],a=Math.min(Math.abs(v),0.9)*0.55;g.fillStyle=v>=0?`rgba(200,40,40,${a})`:`rgba(40,80,200,${a})`;
+  const pr=Math.min(5*Math.floor(p/NB),40),pc=Math.min(5*(p%NB),40);g.fillRect((pc-2.5+0.5)*S,(pr-2.5+0.5)*S,5*S,5*S)}}
+ const feeder=1-col.pedal,slow=speed<1,alpha=speed>=1?1:interp;
+ if(drag){
+  g.save();
+  for(let pr=1;pr<=7;pr++)for(let pc=1;pc<=7;pc++){
+   const pl=pr*NB+pc,[rr,cc]=placeCenter(pl);
+   const x=(cc-2)*S,y=(rr-2)*S;
+   if(pl===col.nestPl){g.fillStyle='rgba(90,58,26,0.22)';g.fillRect(x,y,5*S,5*S)}
+   g.strokeStyle='rgba(80,60,30,0.4)';g.lineWidth=1;g.strokeRect(x,y,5*S,5*S);
+  }
+  g.restore();
+ }
+ // зоны (с призраком при перетаскивании в недопустимый блок)
+ const drawZone=(k,zr,zc,valid,ghost)=>{
+  const x=(zc-2)*S,y=(zr-2)*S,w=5*S;
+  if(!ghost){
+   if(k===col.pedal){let n=0;for(let i=0;i<N;i++)if(col.zoneMap[col.r[i]*L+col.c[i]]===k)n++;g.fillStyle=`rgba(30,160,85,${Math.min(0.5,0.035*n)})`}
+   else g.fillStyle=`rgba(242,183,5,${Math.min(0.65,0.06+0.06*col.syrup)})`;
+   g.fillRect(x-S*0.5,y-S*0.5,w+S,w+S);
+  }
+  g.lineWidth=ghost?3:3;g.strokeStyle=ghost?(valid?'rgba(40,40,40,.55)':'#c0392b'):(k===col.pedal?'#1f9d55':'#d4a017');
+  if(ghost)g.setLineDash([6,4]);g.strokeRect(x,y,w,w);g.setLineDash([]);
+  g.fillStyle=ghost?(valid?'#444':'#c0392b'):(k===col.pedal?'#1f9d55':'#a77c00');
+  g.font='bold 13px sans-serif';g.textAlign='center';
+  g.fillText(k===col.pedal?'A · ПЕДАЛЬ':'B · КОРМУШКА',(zc+0.5)*S,(zr-3)*S-2);
+ };
+ col.zc.forEach((z,k)=>drawZone(k,z[0],z[1],true,false));
+ if(drag&&drag.ghost)drawZone(drag.k,drag.ghost[0],drag.ghost[1],drag.valid,true);
+ if(col.prod>0){const z=col.zc[feeder];const nd=Math.min(6,Math.ceil(col.prod));g.fillStyle='#f2b705';g.strokeStyle='#a77c00';g.lineWidth=0.8;
+  for(let i=0;i<nd;i++){const h=hash2((col.t*17+i)&255);const dx=(z[1]+(h[0]-0.5)*3.4+0.5)*S,dy=(z[0]+(h[1]-0.75)*3.2+0.5)*S,R=3.2;
+   g.beginPath();g.moveTo(dx,dy-R);g.quadraticCurveTo(dx+R,dy,dx,dy+R*0.7);g.quadraticCurveTo(dx-R,dy,dx,dy-R);g.fill();g.stroke()}}
+ g.fillStyle='#5b3a1a';g.beginPath();g.arc(20.5*S,20.5*S,1.7*S,0,7);g.fill();g.fillStyle='#3b2a14';g.font='bold 12px sans-serif';g.textAlign='center';g.fillText('гнездо',20.5*S,23.8*S);
+ const arrow=(pl,color)=>{const pr=Math.min(5*Math.floor(pl/NB),40),pc=Math.min(5*(pl%NB),40);
+  g.strokeStyle=color;g.lineWidth=2;g.setLineDash([7,6]);g.beginPath();g.moveTo(20.5*S,20.5*S);g.lineTo((pc+0.5)*S,(pr+0.5)*S);g.stroke();g.setLineDash([])};
+ if(col.ystar>=0)arrow(col.ystar,'rgba(42,111,219,.6)');if(col.pedalEst>=0)arrow(col.pedalEst,'rgba(31,157,85,.75)');
+ const u=antScale(), lod=speed>=8;
+ g.save();g.beginPath();g.rect(0,0,cv.width,cv.height);g.clip();
+ for(let i=0;i<N;i++){
+  const [x,y,stand]=antXY(i,alpha),color=antColor(i);
+  let hr,hc;
+  if(!stand&&(col.r[i]!==col.rPrev[i]||col.c[i]!==col.cPrev[i])){hr=col.r[i]-col.rPrev[i];hc=col.c[i]-col.cPrev[i];const n=Math.hypot(hr,hc)||1;hr/=n;hc/=n}
+  else{hr=col.hr[i];hc=col.hc[i]}
+  const moving=!stand&&(col.r[i]!==col.rPrev[i]||col.c[i]!==col.cPrev[i]);
+  const phase=moving&&speed<2?(alpha*Math.PI*4+i*0.73):0.2+i*0.17;
+  drawAnt(g,x,y,hr,hc,{scale:u,color,stand,carry:!!col.carry[i],picked:i===picked,lod,phase});
+ }
+ if(picked>=0){const [x,y]=antXY(picked,alpha);
+  g.font=(slow?'bold 12px':'11px')+' sans-serif';g.textAlign='left';
+  const lab='№'+picked,tw=g.measureText(lab).width;
+  g.fillStyle='rgba(255,255,255,.9)';g.fillRect(x+2.4*u,y-10,tw+8,16);g.fillStyle='#222';g.fillText(lab,x+2.4*u+4,y+2)}
+ if(col.pedalEst>=0){const pr=Math.min(5*Math.floor(col.pedalEst/NB),40),pc=Math.min(5*(col.pedalEst%NB),40);g.fillStyle='gold';g.strokeStyle='#000';g.lineWidth=1.3;star(g,(pc+0.5)*S,(pr-5.4)*S,11)}
+ if(col.ystar>=0){const pr=Math.min(5*Math.floor(col.ystar/NB),40),pc=Math.min(5*(col.ystar%NB),40);g.strokeStyle='limegreen';g.lineWidth=3;g.beginPath();g.arc((pc+0.5)*S,(pr+0.5)*S,3.7*S,0,7);g.stroke()}
+ g.restore();
+}
+
+function drawHeat(){
+ hg.clearRect(0,0,190,190);const cs=190/9;
+ for(let p=0;p<NP;p++){const x=(p%NB)*cs,y=Math.floor(p/NB)*cs;
+  if(!col.tested[p]){hg.fillStyle='#e4e4e4'}else{const q=col.best[p]/Math.max(col.thr,1e-6);if(q>=1)hg.fillStyle='#c62828';else if(q>=0){const a=q;hg.fillStyle=`rgb(255,${Math.round(255-a*150)},${Math.round(255-a*160)})`}else{const a=Math.min(-q,1);hg.fillStyle=`rgb(${Math.round(255-a*90)},${Math.round(255-a*60)},255)`}}
+  hg.fillRect(x,y,cs,cs)}
+ // реальные зоны (не только блоки), чтобы их можно было тащить
+ const strokeZ=(k,zr,zc_,valid,ghost)=>{
+  const [x,y]=fieldToHeat(zr-2.5,zc_-2.5),[x2,y2]=fieldToHeat(zr+2.5,zc_+2.5);
+  hg.strokeStyle=ghost?(valid?'#333':'#c0392b'):(k===col.pedal?'#1f9d55':'#d4a017');
+  hg.lineWidth=ghost?2:2.6;if(ghost)hg.setLineDash([4,3]);else hg.setLineDash(k===col.pedal?[]:[4,3]);
+  hg.strokeRect(x,y,x2-x,y2-y);hg.setLineDash([]);
+  hg.fillStyle=ghost?(valid?'#333':'#c0392b'):(k===col.pedal?'#1f9d55':'#a77c00');
+  hg.font='bold 10px sans-serif';hg.textAlign='center';hg.fillText(k===col.pedal?'A':'B',(x+x2)/2,y-3);
+ };
+ col.zc.forEach((z,k)=>strokeZ(k,z[0],z[1],true,false));
+ if(drag&&drag.ghost)strokeZ(drag.k,drag.ghost[0],drag.ghost[1],drag.valid,true);
+ if(col.pedalEst>=0){const [sx,sy]=fieldToHeat(Math.min(5*Math.floor(col.pedalEst/NB),40),Math.min(5*(col.pedalEst%NB),40));hg.fillStyle='gold';hg.strokeStyle='#000';hg.lineWidth=1;star(hg,sx,sy-8,6)}
+ if(col.ystar>=0){const [sx,sy]=fieldToHeat(Math.min(5*Math.floor(col.ystar/NB),40),Math.min(5*(col.ystar%NB),40));hg.strokeStyle='limegreen';hg.lineWidth=2.5;hg.beginPath();hg.arc(sx,sy,9,0,7);hg.stroke()}
+}
+
+function sm(a,w,from,to){const out=[];for(let i=from;i<to;i++){let s=0,n=0;for(let j=Math.max(0,i-w+1);j<=i;j++){s+=a[j];n++}out.push(s/n)}return out}
+function drawChart(){
+ const W=560,H=250;cg.clearRect(0,0,W,H);cg.fillStyle='#fff';cg.fillRect(0,0,W,H);
+ const win=3000,to=col.t,from=Math.max(0,to-win);if(to<2)return;
+ const panels=[['доля колонии на педали',sm(col.fracPedal,60,from,to),0.45,'#1f9d55'],['еда в гнездо, за тик',sm(col.foodHist,100,from,to),3.2,'#d2691e']];
+ panels.forEach((p,k)=>{
+  const y0=20+k*115,h=90,x0=36,w=W-46;cg.fillStyle='#222';cg.font='12px sans-serif';cg.textAlign='left';cg.fillText(p[0],x0,y0-6);
+  cg.strokeStyle='#ddd';cg.lineWidth=1;cg.strokeRect(x0,y0,w,h);cg.fillStyle='#666';cg.font='10px sans-serif';cg.textAlign='right';cg.fillText(p[2].toFixed(2),x0-3,y0+8);cg.fillText('0',x0-3,y0+h);
+  cg.strokeStyle=p[3];cg.lineWidth=1.8;cg.beginPath();const d=p[1];
+  for(let i=0;i<d.length;i++){const x=x0+(i/Math.max(win-1,1))*w,y=y0+h-Math.min(d[i]/p[2],1)*h;i?cg.lineTo(x,y):cg.moveTo(x,y)}cg.stroke();
+  col.events.forEach(e=>{if((e[1]==='swap'||e[1]==='move')&&e[0]>=from){const x=x0+((e[0]-from)/win)*w;cg.strokeStyle=e[1]==='swap'?'#0a0':'#c60';cg.setLineDash([3,3]);cg.beginPath();cg.moveTo(x,y0);cg.lineTo(x,y0+h);cg.stroke();cg.setLineDash([])}});
+ });
+ cg.fillStyle='#666';cg.textAlign='left';cg.font='10px sans-serif';cg.fillText('последние 3000 тиков (зелёный пунктир — смена ролей, оранжевый — зону передвинули)',36,246);
+}
+function updateInfo(){
+ let b,color;
+ if(col.pedalEst>=0){const ok=beliefOk();b='Колония считает: педаль = '+describePlace(col.pedalEst)+' '+(ok?'✓ верно':'✗ устарело или не туда');color=ok?'#1f9d55':'#c0392b'}
+ else{b='Колония пока не знает, где педаль';color='#666'}
+ $('belief').textContent=b;$('belief').style.color=color;
+ const foodLine=col.ystar>=0?('еда найдена: '+describePlace(col.ystar)+(foodOk()?'':' (уже не там)')+' · сборщиков в команде '+Math.round(col.nh)+' · оценка лага '+(col.lagEst*P.bin)+' тиков'):'еда пока не найдена';
+ $('food').textContent=foodLine;
+ const fpS=col.fracPedal.slice(-100).reduce((a,b)=>a+b,0)/Math.max(1,Math.min(100,col.fracPedal.length)),fdS=col.foodHist.slice(-200).reduce((a,b)=>a+b,0)/Math.max(1,Math.min(200,col.foodHist.length));
+ $('info').innerHTML=`тик <b>${col.t}</b><br>на педали: ${(fpS*100).toFixed(0)}%<br>еда/тик: ${fdS.toFixed(2)}<br>сироп у кормушки: ${col.syrup.toFixed(1)}<br>несут: ${col.nCarry}<br>гарнизон: ${col.nA}<br>сборщики: ${col.nH}${col.opts.reg4c&&col.ffOn?' (план '+col.nFF.toFixed(0)+')':''}<br>свободные: ${col.nFree}<br>порог значимости: ${col.thr.toFixed(2)}<br>уверенность: ${(col.conf*100).toFixed(0)}%`;
+ if(picked>=0&&picked<N){
+  const i=picked,pl=placeOf(col.r[i],col.c[i]),asg=col.tpl[i]>=0?describePlace(col.tpl[i]):'нет';
+  $('pick').style.display='block';
+  $('pick').innerHTML='<b>Муравей №'+i+'</b> · '+antRole(i)+'<br>состояние: '+antState(i)+'<br>клетка: ('+col.r[i]+', '+col.c[i]+') · место '+describePlace(pl)+(col.tpl[i]>=0?'<br>задание: '+asg:'');
+ }else $('pick').style.display='none';
+}
+function setSpeed(s,updateSlider){
+ speed=Math.max(SPEED_MIN,Math.min(SPEED_MAX,s));
+ $('speedV').textContent=formatSpeed(speed);
+ if(updateSlider!==false)$('speed').value=Math.round(speedToSlider(speed));
+ $('bSlow').style.outline=speed<=0.2?'2px solid #1f9d55':'';
+}
+function frame(){
+ if(playing&&!drag){
+  tickAccum+=speed;
+  while(tickAccum>=1){col.step();tickAccum-=1}
+ }
+ interp=speed>=1?1:tickAccum;
+ handleEvents();drawMap();drawHeat();drawChart();updateInfo();requestAnimationFrame(frame);
+}
+
+// ----- перетаскивание зон -----
+function beginDrag(k,src,e,el){
+ const [x,y]=localXY(el,e);
+ let cr,cc;
+ if(src==='map'){cc=x/S-0.5;cr=y/S-0.5}else{const f=heatToField(x,y);cr=f[0];cc=f[1]}
+ drag={k,src,dx:cc-col.zc[k][1],dy:cr-col.zc[k][0],ghost:null,valid:true,moved:false};
+ el.classList.add('dragging');try{el.setPointerCapture(e.pointerId)}catch(_){}
+}
+function onDragMove(e,el){
+ if(!drag)return;
+ const [x,y]=localXY(el,e);
+ let cr,cc;
+ if(drag.src==='map'){cc=x/S-0.5;cr=y/S-0.5}else{const f=heatToField(x,y);cr=f[0];cc=f[1]}
+ const [r,c]=snapCenter(cr-drag.dy,cc-drag.dx);
+ drag.moved=true;drag.ghost=[r,c];drag.valid=col.canPlace(drag.k,r,c);
+ if(drag.valid)col.moveZone(drag.k,r,c);
+}
+function endDrag(e,el){
+ if(!drag)return;
+ if(drag.ghost&&drag.valid)col.moveZone(drag.k,drag.ghost[0],drag.ghost[1]);
+ el.classList.remove('dragging');
+ const was=drag;drag=null;
+ return was;
+}
+cv.addEventListener('pointerdown',e=>{
+ if(!col||e.button!==0)return;
+ const [x,y]=localXY(cv,e),c=x/S-0.5,r=y/S-0.5;
+ const k=zoneHitMap(r,c);
+ if(k>=0){beginDrag(k,'map',e,cv);e.preventDefault();return}
+ // клик по муравью
+ const alpha=speed>=1?1:interp;let best=-1,bd=(2.6*antScale())*(2.6*antScale());
+ for(let i=0;i<N;i++){const [ax,ay]=antXY(i,alpha);const d=(ax-x)*(ax-x)+(ay-y)*(ay-y);if(d<bd){bd=d;best=i}}
+ picked=(best>=0&&best!==picked)?best:-1;
+});
+cv.addEventListener('pointermove',e=>{
+ if(drag&&drag.src==='map'){onDragMove(e,cv);e.preventDefault();return}
+ const [x,y]=localXY(cv,e);const k=zoneHitMap(y/S-0.5,x/S-0.5);
+ cv.classList.toggle('grab',k>=0&&!drag);
+});
+cv.addEventListener('pointerup',e=>{endDrag(e,cv)});
+cv.addEventListener('pointercancel',e=>{endDrag(e,cv)});
+hc.addEventListener('pointerdown',e=>{
+ if(!col||e.button!==0)return;
+ const [x,y]=localXY(hc,e);const [r,c]=heatToField(x,y);
+ const k=zoneHitMap(r,c);
+ if(k>=0){beginDrag(k,'heat',e,hc);e.preventDefault()}
+});
+hc.addEventListener('pointermove',e=>{
+ if(drag&&drag.src==='heat'){onDragMove(e,hc);e.preventDefault();return}
+ const [x,y]=localXY(hc,e);const [r,c]=heatToField(x,y);
+ hc.classList.toggle('grab',zoneHitMap(r,c)>=0&&!drag);
+});
+hc.addEventListener('pointerup',e=>{endDrag(e,hc)});
+hc.addEventListener('pointercancel',e=>{endDrag(e,hc)});
+
+$('bPlay').onclick=()=>{playing=!playing;$('bPlay').textContent=playing?'⏸ Пауза':'▶ Играть'};
+$('bSwap').onclick=()=>{col.swapRoles();swapped=true};
+$('bReset').onclick=()=>{playing=false;$('bPlay').textContent='▶ Играть';newColony()};
+$('bSlow').onclick=()=>{setSpeed(1/8);if(!playing){$('bPlay').click()}};
+$('speed').oninput=e=>setSpeed(sliderToSpeed(+e.target.value),false);
+$('cTrail').onchange=e=>showTrail=e.target.checked;$('cCorr').onchange=e=>showCorr=e.target.checked;
+$('cCtrl').onchange=e=>{ctrl=e.target.checked;col.opts.control=ctrl;say(ctrl?'Контроль: сироп капает случайно, независимо от муравьёв':'Сироп снова зависит от муравьёв на педали',200)};
+$('cAdapt').onchange=e=>{adaptive=e.target.checked;col.opts.adaptive=adaptive;say(adaptive?'Адаптивное убеждение включено: гистерезис и сюрприз':'Адаптивное убеждение выключено: уверенность снимается сразу, как корреляция падает',200)};
+$('cReg').onchange=e=>{regOn=e.target.checked;col.opts.reg4c=regOn;say(regOn?'Регулятор 4c: вахта из резерва, сборщики по упреждающей оценке':'Обычный регулятор: сборщики и вахта делят общий пул — возможны автоколебания',200)};
+$('cDead').onchange=e=>{pedalDead=e.target.checked;col.opts.pedalDead=pedalDead;say(pedalDead?'Педаль сломана: сироп больше не капает. Заметит ли колония?':'Педаль снова работает',200)};
+
+window._antUI={get col(){return col},setSpeed,formatSpeed,sliderToSpeed,speedToSlider,beginDrag,onDragMove,endDrag,newColony,get speed(){return speed},get interp(){return interp},describePlace};
+
+// самотест: ?selftest — прогнать 8000 тиков с реверсалом на 4000 без отрисовки и вывести итог
+if(location.search.indexOf('selftest')>=0){
+ const c=new Colony(1000,{adaptive:true,reg4c:true});let firstPedal=-1,res={};
+ for(let t=0;t<8000;t++){if(t===4000)c.swapRoles();c.step();if(firstPedal<0&&c.pedalEst===c.zpl[0])firstPedal=t}
+ const mean=(a,x,y)=>a.slice(x,y).reduce((p,q)=>p+q,0)/(y-x);
+ res={firstPedal,fracPre:mean(c.fracPedal,1500,4000),fracPost:mean(c.fracPedal,5500,8000),foodPre:mean(c.foodHist,1500,4000),foodPost:mean(c.foodHist,5500,8000),pedalEstEnd:c.pedalEst,truePedalEnd:c.zpl[c.pedal],beliefEnd:c.pedalEst===c.zpl[c.pedal]};
+ const cc=new Colony(1001,{control:true,controlRate:2.2});for(let t=0;t<6000;t++)cc.step();
+ res.ctrlFrac=mean(cc.fracPedal,1500,6000);res.ctrlFood=mean(cc.foodHist,1500,6000);res.ctrlPedalEst=cc.pedalEst;
+ // никто не стоит (состояние 2) и патрульные двигаются; проб (kind=3) нет
+ let st2=0,moved4=0,n4=0,k3=0;const cw=new Colony(1002,{adaptive:true,reg4c:true});
+ for(let t=0;t<3000;t++){cw.step();for(let i=0;i<N;i++){if(cw.state[i]===2)st2++;if(cw.kind[i]===3)k3++;if(cw.state[i]===4){n4++;if(cw.r[i]!==cw.rPrev[i]||cw.c[i]!==cw.cPrev[i])moved4++}}}
+ res.walkStanding=st2;res.patrolMovingFrac=n4?moved4/n4:null;res.nProbes=k3;
+ const pre=document.createElement('pre');pre.id='selftest';pre.textContent=JSON.stringify(res);document.body.appendChild(pre);
+ lastEv=0;newColony(1000);for(let k=0;k<1500;k++)col.step();drawMap();drawHeat();drawChart();updateInfo();
+ return;
+}
+if(location.search.indexOf('dragtest')>=0){
+ const c=new Colony(1000,{adaptive:true});let first=-1;
+ for(let t=0;t<4000;t++){c.step();if(first<0&&c.placeOverlapsZone(c.pedalEst,c.pedal))first=t}
+ const moved=c.moveZone(0,11,18); // неровно — должно прилипнуть к блоку (10, 20)
+ let found2=-1;
+ for(let t=0;t<5000;t++){c.step();if(c.t>50&&found2<0&&c.placeOverlapsZone(c.pedalEst,c.pedal))found2=c.t}
+ const res={firstFound:first,moveAccepted:moved,snappedTo:c.zc[0],snapOk:c.zc[0][0]===10&&c.zc[0][1]===20,newZpl:c.zpl[0],reFoundAt:found2,
+  nestRejected:!c.canPlace(0,20,20),otherRejected:!c.canPlace(0,20,30),edgeRejected:!c.canPlace(0,0,20),alignedOk:c.canPlace(1,10,15)};
+ lastEv=0;newColony(1000);for(let k=0;k<1200;k++)col.step();
+ const rect=cv.getBoundingClientRect();
+ function fire(type,clientX,clientY,buttons){cv.dispatchEvent(new PointerEvent(type,{pointerId:1,pointerType:'mouse',clientX,clientY,buttons,button:type==='pointerdown'?0:undefined,bubbles:true,cancelable:true,view:window}))}
+ const cellToClient=(r,c)=>({x:rect.left+(c+0.5)*S*(rect.width/cv.width),y:rect.top+(r+0.5)*S*(rect.height/cv.height)});
+ const a=cellToClient(col.zc[1][0],col.zc[1][1]),b=cellToClient(31,21); // неровно → блок (30, 20)
+ fire('pointerdown',a.x,a.y,1);fire('pointermove',(a.x+b.x)/2,(a.y+b.y)/2,1);fire('pointermove',b.x,b.y,1);fire('pointerup',b.x,b.y,0);
+ res.synthMovedTo=col.zc[1].slice();res.synthOk=col.zc[1][0]===30&&col.zc[1][1]===20;
+ const pre=document.createElement('pre');pre.id='dragtest';pre.textContent=JSON.stringify(res);document.body.appendChild(pre);
+ setSpeed(1/8);playing=false;drawMap();drawHeat();drawChart();updateInfo();
+ return;
+}
+if(location.search.indexOf('adapttest')>=0){
+ // UI-тест: переключатели «адаптивное убеждение» и «педаль сломана» через DOM, затем проверка, что колония заметила поломку
+ lastEv=0;newColony(1000);const res={adaptiveDefault:$('cAdapt').checked,colAdaptive:col.opts.adaptive,corrDefault:$('cCorr').checked,playingOnLoad:playing,speedOnLoad:speed,tickOnLoad:0};
+ for(let k=0;k<2500;k++)col.step();
+ res.beliefBefore=col.pedalEst>=0&&beliefOk();res.confBefore=+col.conf.toFixed(2);
+ $('cDead').checked=true;$('cDead').dispatchEvent(new Event('change'));res.deadFlag=col.opts.pedalDead;
+ let notice=-1;const t0=col.t;for(let k=0;k<1500;k++){col.step();if(notice<0&&col.pedalEst<0)notice=col.t-t0}
+ res.noticeTicks=notice;res.surprises=col.nSur;
+ $('cDead').checked=false;$('cDead').dispatchEvent(new Event('change'));
+ $('cAdapt').checked=false;$('cAdapt').dispatchEvent(new Event('change'));res.adaptiveOff=!col.opts.adaptive;
+ for(let k=0;k<50;k++)col.step();handleEvents();drawMap();drawHeat();drawChart();updateInfo();
+ res.infoHasConf=$('info').innerHTML.indexOf('уверенность')>=0;
+ res.infoHasDither=$('info').innerHTML.indexOf('дизер')>=0;
+ res.infoHasScout=$('info').innerHTML.indexOf('разведчик')>=0;
+ res.err=$('err').textContent;
+ const pre=document.createElement('pre');pre.id='adapttest';pre.textContent=JSON.stringify(res);document.body.appendChild(pre);
+ return;
+}
+if(location.search.indexOf('adaptshot')>=0){
+ lastEv=0;newColony(1000);for(let k=0;k<2600;k++)col.step();
+ $('cDead').checked=true;$('cDead').dispatchEvent(new Event('change'));
+ for(let k=0;k<150;k++)col.step();
+ setSpeed(1/8);playing=false;$('bPlay').textContent='▶ Играть';handleEvents();
+ drawMap();drawHeat();drawChart();updateInfo();
+ return;
+}
+if(location.search.indexOf('slowshot')>=0){
+ lastEv=0;newColony(1000);for(let k=0;k<1800;k++)col.step();
+ setSpeed(1/8);playing=false;tickAccum=0.5;interp=0.5;
+ $('bPlay').textContent='▶ Играть';
+ picked=-1;for(let i=0;i<N;i++)if(col.carry[i]&&col.state[i]===1){picked=i;break}
+ if(picked<0)for(let i=0;i<N;i++)if(col.state[i]===1||col.state[i]===3){picked=i;break}
+ handleEvents();$('banner').style.display='none';
+ drawMap();drawHeat();drawChart();updateInfo();
+ return;
+}
+if(location.search.indexOf('dragshot')>=0){
+ lastEv=0;newColony(1000);for(let k=0;k<1800;k++)col.step();
+ setSpeed(1/8);playing=false;$('bPlay').textContent='▶ Играть';tickAccum=0.5;interp=0.5;
+ drag={k:0,src:'map',dx:0,dy:0,ghost:[10,20],valid:true,moved:true};
+ handleEvents();$('banner').style.display='block';$('banner').textContent='Перетаскивание: зона встаёт только в целый блок 5×5';
+ drawMap();drawHeat();drawChart();updateInfo();
+ return;
+}
+if(location.search.indexOf('oscshot')>=0){ // снимок временных рядов: ?oscshot — 4c, ?oscshot4b — регулятор без упреждения
+ if(location.search.indexOf('oscshot4b')>=0){regOn=false;$('cReg').checked=false}
+ lastEv=0;newColony(1000);for(let k=0;k<3600;k++)col.step();
+ setSpeed(8);playing=false;$('bPlay').textContent='▶ Играть';handleEvents();$('banner').style.display='none';
+ drawMap();drawHeat();drawChart();updateInfo();return;
+}
+if(location.search.indexOf('fastshot')>=0){
+ lastEv=0;newColony(1000);for(let k=0;k<1800;k++)col.step();
+ setSpeed(8);playing=false;$('bPlay').textContent='▶ Играть';
+ picked=-1;for(let i=0;i<N;i++)if(col.carry[i]&&col.state[i]===1){picked=i;break}
+ handleEvents();$('banner').style.display='none';
+ drawMap();drawHeat();drawChart();updateInfo();
+ return;
+}
+setSpeed(1/16);newColony();requestAnimationFrame(frame);
+})();
+</script>
+</body></html>

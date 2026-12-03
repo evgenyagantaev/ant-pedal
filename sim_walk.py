@@ -1,0 +1,303 @@
+"""МИР БЕЗ ОСТАНОВОК (АРХ 4b/4c в новом мире).
+Отличия от sim_machine.py (старый мир остаётся там без изменений):
+  * никто нигде сам не останавливается — свободные муравьи всё время идут (случайное блуждание + феромон еды),
+    вылазка кончается возвратом в гнездо с вероятностью p_home за тик;
+  * сироп капает пропорционально числу муравьёв НА КЛЕТКАХ ПЕДАЛИ в этот тик (идущих в том числе);
+  * сироп с кормушки берёт любой не несущий муравей, проходящий по её клеткам; ожидание у кормушки — переключатель
+    feeder_wait: True — сборщик бродит внутри блока-кормушки до wait_max тиков, ждёт сироп; False — только проходит (wait_pass тиков) и уходит;
+  * «вахта» и пробы не стоят, а патрулируют: случайное блуждание, запертое внутри целевого блока 5×5; через T_duty тиков
+    муравей уходит в гнездо отчитаться и возвращается (смена караула);
+  * датчики колонии: реестр еды (как раньше) + посещения блоков:
+      sensor="camera" — идеальная «камера»: каждый тик знает, сколько (учитываемых) муравьёв в каждом из 81 блока;
+      sensor="trace"  — биологичнее: каждый муравей помнит последние H тиков своего пути (какой блок и когда),
+                        и сдаёт эту память, когда возвращается в гнездо; колония видит только сданное;
+    vis_class="noncarrier" — несущие сироп и сборщики не учитываются (иначе тропа гнездо↔кормушка коррелирует с едой тривиально);
+    vis_class="rule3" (по умолчанию) — везде считаются только свободные муравьи; вахта и пробы — только пока они внутри своего целевого блока
+                      (путь туда и обратно не в счёт); сборщики и несущие — нигде;
+    vis_class="noncarrier" — прежнее правило (без несущих и сборщиков; вахта и пробы считаются и по пути);
+    vis_class="all" — учитываются все (для демонстрации конфаунда тропы)."""
+import numpy as np
+from dataclasses import dataclass
+from sim import D, Dn, diffuse
+from sim_machine import PM, NB, place_of, place_center, uniform_filter1d, corr_scan
+
+@dataclass
+class PW(PM):
+    p_home: float = 0.01          # вероятность закончить вылазку за тик
+    feeder_wait: bool = True
+    wait_pass: int = 3
+    duty_jit: int = 50            # разброс длительности смены (тиков); большой разброс — смены не синхронны
+    T_duty: int = 150             # смена вахтёра/пробника, тиков (+ случайно до 50)
+    sensor: str = "camera"
+    vis_class: str = "rule3"   # "noncarrier": без несущих и без сборщиков; "nocarry": без несущих; "all": все
+    H: int = 200                  # длина памяти пути муравья (sensor="trace")
+    W_rep_trace: int = 220        # через сколько тиков корзина считается «сданной» при sensor="trace"
+    patrol_kp: float = 0.5        # персистентность хода внутри блока
+
+def _pl(r, c): return ((r + 2) // 5) * NB + (c + 2) // 5
+
+def run(p: PW, seed: int, rec=None):
+    rng = np.random.default_rng(seed)
+    N, L = p.N, p.L; Pn = NB * NB
+    nest = np.array([L // 2, L // 2]); nest_pl = place_of(*nest)
+    zc = [[L // 2, L // 2 - p.zone_dist], [L // 2, L // 2 + p.zone_dist]]
+    for k in range(p.decoys): zc.append([L // 2 + (-1) ** k * p.decoy_dist, L // 2])
+    zc = np.array(zc)
+    zone_map = -np.ones((L, L), int)
+    for k, (r0, c0) in enumerate(zc): zone_map[r0 - p.zone_r:r0 + p.zone_r + 1, c0 - p.zone_r:c0 + p.zone_r + 1] = k
+    zpl = [place_of(*z) for z in zc]
+    pl_map = _pl(*np.meshgrid(np.arange(L), np.arange(L), indexing="ij"))
+    pedal = 0
+    pos = np.tile(nest, (N, 1)); head = rng.normal(size=(N, 2)); head /= np.linalg.norm(head, axis=1)[:, None]
+    state = np.zeros(N, int)       # 0 идёт свободно, 1 домой, 3 идёт на задание, 4 патрулирует/ждёт в блоке задания
+    carry = np.zeros(N, bool)
+    kind = -np.ones(N, int); tpl = -np.ones(N, int)      # 1 вахта педали, 2 сбор, 3 проба
+    held_t = np.zeros(N, int); duty = np.zeros(N, int); pick_pl = -np.ones(N, int); pick_t = np.zeros(N, int)
+    tr_pl = np.zeros((N, p.H), int); tr_t = -np.ones((N, p.H), int); tr_ok = np.zeros((N, p.H), bool); last_rep = np.zeros(N, int)
+    Tfood = np.zeros((L, L)); syrup = 0.0
+    pipe = np.zeros(p.T + p.delay + 2)
+    nbins = p.T // p.bin + 2
+    occ_bins = np.zeros((nbins, Pn)); food_bins = np.zeros((nbins, Pn)); occ_acc = np.zeros(Pn)
+    reg = np.zeros(Pn); regd = np.exp(-1.0 / p.tau_reg); seen = np.zeros(Pn)
+    W_rep = p.W_rep_trace if p.sensor == "trace" else p.W_rep
+    flip_t = 0; ystar = -1; pedal_est = -1; lag_est = 0
+    n_h = p.n_h0; qema = 0.0; ev = np.zeros(Pn); miss = []; n_cand = 0
+    dc = 20.0; n_ff = 0.0; I_term = 0.0; ff_on = False; dem_A_last = 0.0; c_hat = 0.1; A0s = 0.30
+    probe_pl = -1; probe_end = 0; probe_next = 0; probe_n = 0
+    dith = 1.0; dith_next = 0; dith_amp_cur = 0.0
+    pedal_dead = False; conf = 0.0; sur_cnt = 0; fail_cnt = 0; ped_since = 0
+    x_f = x_s = f_f = f_s = 0.0; delivered_y = 0; sur_events = []
+    keys = ["frac_pedal", "frac_feeder", "food", "syrup_prod", "n_A", "n_H", "n_P", "n_free", "pedal_est", "ystar", "n_h_target", "conf", "dith_amp", "sur_flag", "qema", "n_cand", "on_pedal_garr"]
+    out = {k: np.zeros(p.T) for k in keys}
+    maps = []; cur_map = (np.zeros(Pn), np.zeros(Pn, bool), 0.0)
+    def release(idx):
+        state[idx] = 0; kind[idx] = -1; tpl[idx] = -1
+        h = rng.normal(size=(len(idx), 2)); head[idx] = h / np.linalg.norm(h, axis=1)[:, None]
+    for t in range(p.T):
+        if p.t_rev and t == p.t_rev: pedal = 1 - pedal
+        if p.dead_t and t == p.dead_t:
+            if p.dead_mode == 1: pedal_dead = True
+            elif p.dead_mode == 2: pedal = 2
+        feeder = 1 - pedal if pedal < 2 else 1
+        zid = zone_map[pos[:, 0], pos[:, 1]]
+        # ---------- сироп: все муравьи на клетках педали, идущие тоже
+        npedal = int((zid == pedal).sum())
+        prod = rng.poisson(p.control_rate) if p.control else (0 if pedal_dead else p.c_syrup * npedal)
+        out["syrup_prod"][t] = prod; pipe[t + p.delay] += prod
+        syrup = min(syrup * (1 - p.syrup_decay) + pipe[t], p.syrup_cap)
+        # ---------- кормёжка: любой не несущий на клетках кормушки (кроме вахты и проб)
+        st = np.where((zid == feeder) & (~carry) & (kind != 1) & (kind != 3))[0]
+        if len(st) and syrup >= 1:
+            n_take = min(len(st), int(syrup)); tk = rng.choice(st, n_take, replace=False)
+            carry[tk] = True; state[tk] = 1; syrup -= n_take
+            pick_pl[tk] = pl_map[pos[tk, 0], pos[tk, 1]]; pick_t[tk] = t
+            nk = tk[kind[tk] != 2]; kind[nk] = -1; tpl[nk] = -1
+        # ---------- конец вылазки свободного; смена караула
+        fr = np.where((state == 0) & (kind == -1))[0]
+        state[fr[rng.random(len(fr)) < p.p_home]] = 1
+        dz = np.where((state == 4) & ((kind == 1) | (kind == 3)) & (t - held_t > duty))[0]
+        state[dz] = 1
+        # сборщики у кормушки: ждут (feeder_wait) или только проходят
+        hw = np.where((kind == 2) & (state == 4) & (~carry) & (t - held_t > (p.wait_max if p.feeder_wait else p.wait_pass)))[0]
+        if len(hw):
+            if p.feeder_wait: release(hw)
+            else: state[hw] = 1
+            miss.append((t, len(hw)))
+        # ---------- движение (все, кто не стоит: стоящих больше нет)
+        mv = np.arange(N)
+        to_nest = nest - pos
+        tgt = np.array([place_center(i) if i >= 0 else nest for i in tpl])
+        goal = np.where((state == 3)[:, None], tgt - pos, to_nest)
+        dist = np.linalg.norm(goal, axis=1)
+        directed = (state == 1) | (state == 3)
+        u = np.where(directed[:, None], goal / np.maximum(dist, 1e-9)[:, None], head)
+        kappa = np.where(directed, p.kh, np.where(state == 4, p.patrol_kp, p.kp))
+        w = np.exp(kappa[:, None] * (u @ Dn.T))
+        nbr = pos[:, None, :] + D[None]
+        ok = (nbr[..., 0] >= 0) & (nbr[..., 0] < L) & (nbr[..., 1] >= 0) & (nbr[..., 1] < L)
+        nr = np.clip(nbr[..., 0], 0, L - 1); nc = np.clip(nbr[..., 1], 0, L - 1)
+        inblk = pl_map[nr, nc] == tpl[:, None]
+        ok = ok & np.where((state == 4)[:, None], inblk, True)
+        ph = np.maximum(1 + p.gamma * Tfood[nr, nc], 0.05)
+        w = w * np.where((state == 0)[:, None], ph, 1.0) * ok
+        sw = w.sum(1); still = sw <= 0
+        w = np.where(still[:, None], 1.0 / 8, w / np.maximum(sw, 1e-12)[:, None])
+        ch = (rng.random(N)[:, None] > np.cumsum(w, 1)).sum(1).clip(0, 7)
+        newp = nbr[np.arange(N), ch]
+        pos = np.where(still[:, None], pos, newp); head = np.where(still[:, None], head, Dn[ch])
+        # ---------- прибытия в гнездо
+        arr = np.where((state == 1) & (pos == nest).all(1))[0]
+        delivered = int(carry[arr].sum())
+        for i in arr[carry[arr]]:
+            dc += ((t - pick_t[i]) - dc) / 20.0
+            food_bins[pick_t[i] // p.bin, pick_pl[i]] += 1; reg[pick_pl[i]] += 1
+            if pick_pl[i] == ystar: delivered_y += 1
+        if p.sensor == "trace" and len(arr):          # сдача памяти пути
+            T_ = tr_t[arr]; m = (T_ > last_rep[arr][:, None]) & tr_ok[arr]
+            np.add.at(occ_bins, (T_[m] // p.bin, tr_pl[arr][m]), 1.0 / p.bin)
+            last_rep[arr] = t
+        carry[arr] = False
+        task = arr[kind[arr] >= 0]; state[task] = 3
+        fre = arr[kind[arr] < 0]; state[fre] = 0
+        h = rng.normal(size=(len(arr), 2)); head[arr] = h / np.linalg.norm(h, axis=1)[:, None]
+        en = np.where(state == 3)[0]
+        if len(en):
+            arrv = en[pl_map[pos[en, 0], pos[en, 1]] == tpl[en]]
+            state[arrv] = 4; held_t[arrv] = t; duty[arrv] = p.T_duty + rng.integers(0, p.duty_jit, len(arrv))
+        # ---------- феромон
+        hc = np.where((state == 1) & carry)[0]
+        np.add.at(Tfood, (pos[hc, 0], pos[hc, 1]), p.q_food)
+        Tfood *= (1 - p.evap); Tfood[:] = diffuse(Tfood, p.diff); np.clip(Tfood, 0, p.Tmax, out=Tfood)
+        # ---------- наблюдения
+        cpl = pl_map[pos[:, 0], pos[:, 1]]
+        if p.vis_class == "all": cnt_ok = np.ones(N, bool)
+        elif p.vis_class == "nocarry": cnt_ok = ~carry
+        elif p.vis_class == "noncarrier": cnt_ok = (~carry) & (kind != 2)
+        else:   # "rule3" (правила пользователя): везде только свободные; вахта и пробы — только внутри своего блока; сборщики и несущие — нигде
+            cnt_ok = (~carry) & ((kind == -1) | (((kind == 1) | (kind == 3)) & (cpl == tpl)))
+        if p.sensor == "camera":
+            np.add.at(occ_acc, cpl[cnt_ok], 1)
+            if (t + 1) % p.bin == 0: occ_bins[t // p.bin] = occ_acc / p.bin; occ_acc[:] = 0
+        else:
+            k_ = t % p.H; tr_pl[:, k_] = cpl; tr_t[:, k_] = t; tr_ok[:, k_] = cnt_ok
+        reg *= regd
+        if ystar >= 0:
+            if p.feeder_wait:
+                qn = int(((kind == 2) & (state == 4) & (tpl == ystar) & (t - held_t > 3)).sum())
+            else:
+                miss = [m_ for m_ in miss if m_[0] > t - 20]; qn = sum(m_[1] for m_ in miss)
+            qema += (qn - qema) / p.q_tau
+        # ---------- мозг
+        if t % 50 == 0 and t >= W_rep + p.K // 4 * p.bin:
+            ystar_new = int(np.argmax(reg)) if reg.max() > 0.02 else -1
+            if ystar_new != ystar:
+                ystar = ystar_new; ev[:] = 0; flip_t = t; probe_next = min(probe_next, t + 20)
+            if pedal_est == ystar: pedal_est = -1
+            if ystar >= 0:
+                b_end = (t - W_rep) // p.bin
+                b0 = max(0, b_end - p.K, flip_t // p.bin + 1)
+                if b_end - b0 >= max(30, 2 * p.Lm + 14):
+                    X = occ_bins[b0:b_end].copy(); f = food_bins[b0:b_end, ystar].copy()
+                    X[:, ystar] = 0; X[:, nest_pl] = 0
+                    seen = X.mean(0)
+                    X = X - uniform_filter1d(X, p.hp, axis=0); f = f - uniform_filter1d(f, p.hp)
+                    C = corr_scan(X, f, p.Lm); best = C.max(0); lagb = C.argmax(0)
+                    tested = X.std(0) > 1e-6; n_cand = int(tested.sum())
+                    nm = np.zeros(p.n_shift); K_ = len(f)
+                    for j in range(p.n_shift):
+                        s_ = rng.integers(p.Lm + 5, K_ - p.Lm - 5)
+                        nm[j] = corr_scan(X, np.roll(f, s_), p.Lm).max()
+                    thr = max(np.quantile(nm, p.alpha_sig), 0.15)
+                    ev = ev + ((best - thr) - ev) / p.ev_tau
+                    pstar = int(np.argmax(ev))
+                    if pedal_est < 0:
+                        if ev[pstar] > p.ev_on: pedal_est = pstar
+                    else:
+                        if ev[pstar] > ev[pedal_est] + 0.05 and ev[pstar] > p.ev_on: pedal_est = pstar
+                        elif p.adapt < 2 and ev[pedal_est] < p.ev_off: pedal_est = -1
+                        elif p.adapt >= 2:
+                            informative = occ_bins[max(b_end - 20, 0):b_end, pedal_est].mean() >= p.hyst_pause_occ
+                            if informative: fail_cnt = fail_cnt + 1 if best[pedal_est] < thr else 0
+                            if fail_cnt >= p.hyst_n: pedal_est = -1
+                    if pedal_est < 0: fail_cnt = 0
+                    if pedal_est >= 0: lag_est = int(lagb[pedal_est])
+                    cur_map = (best.copy(), tested, thr)
+                    if t % 200 == 0: maps.append((t, best.copy(), thr, ystar, pedal_est, tested.copy()))
+        # ---------- уверенность и сюрприз (вахта = число вахтёров, патрулирующих педаль-оценку: диспетчер знает свой наряд)
+        if pedal_est >= 0 and ystar >= 0:
+            if ped_since == 0: ped_since = t
+            conf = float(np.clip(ev[pedal_est] / p.conf_hi, 0, 1))
+            xs_now = float(((kind == 1) & (state == 4) & (tpl == pedal_est)).sum())
+            if x_s == 0.0 and f_s == 0.0: x_f = x_s = xs_now; f_f = f_s = float(delivered_y)
+            x_f += (xs_now - x_f) / p.sur_tau_f; x_s += (xs_now - x_s) / p.sur_tau_s
+            f_f += (delivered_y - f_f) / p.sur_tau_f; f_s += (delivered_y - f_s) / p.sur_tau_s
+            if p.adapt >= 2 and t % 10 == 0:
+                pred = f_s * (x_f / max(x_s, 1e-9))
+                bad = (t - ped_since >= p.sur_age) and (f_s > 0.15) and (x_f > 0.4 * x_s) and (f_f < p.sur_frac * pred)
+                sur_cnt = sur_cnt + 1 if bad else 0
+                if sur_cnt >= p.sur_n:
+                    out["sur_flag"][t] = 1; sur_events.append(t)
+                    pedal_est = -1; ev[:] = 0; flip_t = t; fail_cnt = 0; sur_cnt = 0; conf = 0.0
+                    probe_next = min(probe_next, t + 20)
+        else:
+            ped_since = 0; conf = 0.0; sur_cnt = 0; x_f = x_s = f_f = f_s = 0.0
+        delivered_y = 0
+        # ---------- пробы и дизер
+        if p.probes:
+            if t >= probe_end and t >= probe_next and t >= 100:
+                cand = [i for i in range(Pn) if seen[i] > 0.05 and i != ystar and i != pedal_est and i != nest_pl]
+                if rng.random() < p.eps_rand or not cand:
+                    cand = [i for i in range(Pn) if i != ystar and i != pedal_est and i != nest_pl]
+                probe_pl = int(rng.choice(cand)); probe_end = t + p.T_probe
+                ca = conf if (p.adapt and p.decay) else 0.0
+                probe_n = max(2, int(round(p.n_probe_known * (1 - 0.5 * ca)))) if pedal_est >= 0 else p.n_probe
+                probe_next = probe_end + (int(p.gap_known * (1 + p.probe_slow * ca)) if pedal_est >= 0 else 0) + int(rng.integers(0, 30))
+            if t >= probe_end: probe_pl = -1
+        if t >= dith_next:
+            amp = p.dither * (p.dither_floor + (1 - p.dither_floor) * (1 - conf)) if (p.adapt and p.decay) else p.dither
+            dith = 1.0 + (amp * rng.choice([-1.0, 1.0]) if (p.dither_on and pedal_est >= 0) else 0.0)
+            dith_amp_cur = amp if (p.dither_on and pedal_est >= 0) else 0.0
+            dith_next = t + p.T_dither + int(rng.integers(0, p.T_dither // 2))
+        # ---------- диспетчер (регулятор сборщиков: как в 4b, либо 4c — reg_ff + garr_res)
+        M = p.M_frac * N
+        nh_cap = M * p.nh_frac
+        if p.garr_res > 0: A0s = p.garr_res
+        elif p.garr_res < 0 and pedal_est < 0: A0s = 0.30
+        if p.garr_res != 0: nh_cap = min(nh_cap, 0.95 * N - A0s * N)
+        if ystar >= 0 and t % 10 == 0:
+            e_q = p.q_ref - qema
+            use_ff = p.reg_ff and pedal_est >= 0 and f_s > 0.05 and x_s > 1.0
+            if use_ff:
+                c_hat = float(np.clip(f_s / x_s, 0.02, 0.3))
+                n_ff = p.ff_gain * c_hat * dem_A_last * (2 * dc + 4)
+                if p.garr_res < 0:
+                    r_ = p.ff_gain * c_hat * (2 * dc + 4)
+                    A0s += (float(np.clip((0.95 * N - 8) / (1 + r_) / N, 0.12, 0.5)) - A0s) / 5.0
+                    nh_cap = min(M * p.nh_frac, 0.95 * N - A0s * N)
+                if not ff_on: I_term = n_h - n_ff; ff_on = True
+                cmd = n_ff + I_term
+                if 0 < cmd < nh_cap or (cmd <= 0 and e_q < 0) or (cmd >= nh_cap and e_q > 0):
+                    I_term = float(np.clip(I_term + p.ki * np.clip(e_q, -10, 4), -p.i_max, p.i_max))
+                n_h = float(np.clip(n_ff + I_term, 0, nh_cap))
+            else:
+                ff_on = False; n_ff = 0.0
+                n_h = float(np.clip(n_h + (p.k_up if e_q > 0 else p.k_h) * np.clip(e_q, -10, 4), 0, nh_cap))
+        dem = {}
+        npr = probe_n if probe_pl >= 0 else 0
+        if ystar >= 0: dem[(2, ystar)] = int(round(n_h))
+        if pedal_est >= 0 and ystar >= 0:
+            baseA = max(M - n_h - npr, 0) if p.garr_res == 0 else A0s * N
+            dem[(1, pedal_est)] = int(max(0, min(round(baseA * dith), 0.95 * N - n_h - npr)))
+            dem_A_last = float(dem[(1, pedal_est)])
+        else: dem_A_last = 0.0
+        if probe_pl >= 0 and probe_pl != ystar and probe_pl != pedal_est: dem[(3, probe_pl)] = npr
+        cur = {}
+        for i in np.where(kind >= 0)[0]: cur.setdefault((kind[i], tpl[i]), []).append(i)
+        for key, lst in cur.items():
+            ex = len(lst) - dem.get(key, 0)
+            if ex > 0:
+                lst = np.array(lst); en_ = lst[(state[lst] == 3) & ~carry[lst]]; hd = lst[(state[lst] == 4) & ~carry[lst]]
+                release(np.concatenate([rng.permutation(en_), rng.permutation(hd)])[:ex])
+        cnt = {k: len(cur.get(k, [])) for k in dem}
+        budget = p.rec_rate
+        for key in sorted(dem, key=lambda k: k[0] != 2):
+            deficit = dem[key] - cnt[key]
+            if deficit <= 0 or budget <= 0: continue
+            free = np.where((state == 0) & (kind == -1))[0]
+            if len(free) == 0: break
+            free = free[np.argsort(np.linalg.norm(pos[free] - nest, axis=1))]
+            take = free[:min(deficit, budget)]
+            kind[take] = key[0]; tpl[take] = key[1]; state[take] = 3; budget -= len(take)
+        # ---------- метрики
+        zid = zone_map[pos[:, 0], pos[:, 1]]
+        out["frac_pedal"][t] = (zid == pedal).sum() / N; out["frac_feeder"][t] = (zid == feeder).sum() / N
+        out["food"][t] = delivered
+        out["n_A"][t] = (kind == 1).sum(); out["n_H"][t] = (kind == 2).sum(); out["n_P"][t] = (kind == 3).sum()
+        out["n_free"][t] = ((kind == -1) & (state == 0)).sum()
+        out["pedal_est"][t] = pedal_est; out["ystar"][t] = ystar; out["n_h_target"][t] = n_h
+        out["conf"][t] = conf; out["dith_amp"][t] = dith_amp_cur; out["qema"][t] = qema; out["n_cand"][t] = n_cand
+        out["on_pedal_garr"][t] = ((kind == 1) & (state == 4)).sum()
+        if rec is not None:
+            rec(t, dict(pos=pos.copy(), state=state.copy(), kind=kind.copy(), carry=carry.copy(), pedal=pedal, pedal_est=pedal_est, ystar=ystar, cur_map=cur_map, syrup=syrup))
+    out["maps"] = maps; out["zpl"] = zpl; out["sur_events"] = sur_events; out["nest_pl"] = nest_pl
+    return out
