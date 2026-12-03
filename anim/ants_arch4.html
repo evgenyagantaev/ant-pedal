@@ -84,8 +84,8 @@ const P={zone_dist:10,zone_r:2,c_syrup:0.1,syrup_cap:30,kp:1.5,kh:3.0,gamma:5.0,
  p_home:0.01,wait_pass:3,T_duty:150,patrol_kp:0.5,q_ref_pass:10,
 // АРХ 5A.1 (сенсор «память пути», без камеры): память пути path_H тиков, окно корреляции — то же K=60, что и у камеры; блоки времени с долей отчитавшихся < cov_min не используются
 path_H:200,cov_min:0.8,W_rep_path:220,
-// АРХ 5A.2 (решение «контраст + кворум», без перестановочного теста и без хранимых рядов; те же значения, что в sim_walk.py)
-tau_c:400,lag_a:0,lag_b:15,M_mat:25,k0:20,a_min:20,beta:1.0,p_max:0.5,bias_belief:1.0,T_dwell:60,q_quorum:5,T_q:20,tau_q:300,q_on:1.0,q_off:0.3,y_min:0.02,y_age:120,y_tau:150,ext_A:300,lift_floor:0.2,RING:320};
+// АРХ 5A.2 (решение «контраст + кворум», без перестановочного теста и без хранимых рядов; те же значения, что в sim_walk.py; окно еды 0–8, M_mat=lag_b+10; прежнее 0–15: lag_b=15, M_mat=25)
+tau_c:400,lag_a:0,lag_b:8,M_mat:18,k0:20,a_min:20,beta:1.0,p_max:0.5,bias_belief:1.0,T_dwell:60,q_quorum:5,T_q:20,tau_q:300,q_on:1.0,q_off:0.3,y_min:0.02,y_age:120,y_tau:150,ext_A:300,lift_floor:0.2,RING:320};
 // заглушка «камеры»: в режиме 5A.1 любое обращение к глобальным счётчикам блоков — ошибка (на это опирается тест)
 const noCamera=name=>new Proxy({},{get(_,k){if(k===Symbol.toPrimitive||k==='then')return undefined;NoCameraLog.hits++;throw new Error('5A.1: обращение к камере ('+name+')')},set(){NoCameraLog.hits++;throw new Error('5A.1: запись в камеру')}});
 const NoCameraLog={hits:0};

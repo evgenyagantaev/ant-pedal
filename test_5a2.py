@@ -3,6 +3,10 @@ import numpy as np, pickle, os
 import sim_walk
 from sim_walk import PW, run, _NoCamera, _NoSeries
 B = dict(adapt=2, reg_ff=True, garr_res=-1.0, ki=0.1, dither_on=False, probes=False, feeder_wait=False, q_ref=10.0)
+# 0. умолчание окна «еда после визита» — 0–8 (M_mat = lag_b + 10); прежнее 0–15 задаётся параметрами
+d = PW(); assert d.lag_a == 0 and d.lag_b == 8 and d.M_mat == 18
+o15 = PW(lag_b=15, M_mat=25); assert o15.lag_b == 15 and o15.M_mat == 25
+print("ok: умолчание окна 0–8 (lag_b=8, M_mat=18); 0–15 воспроизводится lag_b=15, M_mat=25")
 # 1. решение 5A.2 не трогает ни камеру, ни хранимые по блокам ряды (отчёты, еда, оккупация): любая попытка бросила бы AssertionError
 _NoCamera.accessed = False; _NoSeries.accessed = False
 o = run(PW(**B, sensor="path", decision="contrast", T=3000, t_rev=0), 2000)

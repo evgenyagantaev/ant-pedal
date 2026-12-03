@@ -9,16 +9,17 @@ def C(**kw): return dict(B, sensor="path", decision="contrast", **kw)   # 5A.2
 ABL = {"q3": C(q_quorum=3), "q4": C(q_quorum=4), "q7": C(q_quorum=7), "q9": C(q_quorum=9),
        "tc150": C(tau_c=150.0), "tc250": C(tau_c=250.0), "tc800": C(tau_c=800.0),
        "b03": C(beta=0.3), "b06": C(beta=0.6), "b2": C(beta=2.0), "b3": C(beta=3.0, p_max=0.8), "b0": C(beta=0.0),
-       "lagb10": C(lag_b=10, M_mat=20), "lagb30": C(lag_b=30, M_mat=35), "lagb60": C(lag_b=60, M_mat=40),
+       "lagb8": C(lag_b=8, M_mat=18), "lagb10": C(lag_b=10, M_mat=20), "lagb15": C(lag_b=15, M_mat=25), "lagb30": C(lag_b=30, M_mat=35), "lagb60": C(lag_b=60, M_mat=40),
        "noyield": C(y_min=0.0), "yage250": C(y_age=250), "bb03": C(bias_belief=0.3), "Tq5": C(T_q=5), "Tq40": C(T_q=40),
        "k0_5": C(k0=5.0), "k0_100": C(k0=100.0), "taq100": C(tau_q=100.0), "taq1000": C(tau_q=1000.0),
        "clk05": C(clk_sigma=0.05), "clk10": C(clk_sigma=0.10), "H100": C(path_mem=100), "H400": C(path_mem=400)}
 ABL_S = {k: ABL[k] for k in ("q3","q7","tc150","tc800","b03","b3","noyield","lagb30","lagb10","k0_100")}
-# fresh: независимая перепроверка окна «еда после визита» (M_mat = lag_b + 10, как у абляции lagb10)
+# fresh: перепроверка окна «еда после визита» (M_mat = lag_b + 10). c2 — текущее умолчание 0–8;
+# прежнее умолчание 0–15 задаётся явно: lagb15=C(lag_b=15, M_mat=25).
 SETS = {"core": {"cam_K60": dict(B, K=60), "p60": P1(), "c2": C()}, "abl": dict({"c2": C()}, **ABL_S), "tune": {"cam_K60": dict(B, K=60), "p60": P1(), "c2": C()},
         "final": dict({"cam_K60": dict(B, K=60), "p60": P1(), "c2": C()}, **ABL),
         "fresh": {"cam_K60": dict(B, K=60), "p60": P1(), "c2": C(),
-                  "lagb8": C(lag_b=8, M_mat=18), "lagb10": C(lag_b=10, M_mat=20), "lagb12": C(lag_b=12, M_mat=22)}}
+                  "lagb15": C(lag_b=15, M_mat=25), "lagb10": C(lag_b=10, M_mat=20), "lagb12": C(lag_b=12, M_mat=22)}}
 if __name__ == "__main__":
     name, base, out = sys.argv[1], int(sys.argv[2]), sys.argv[3]
     bats = sys.argv[4].split(",") if len(sys.argv) > 4 else ["main", "ctrl", "dead", "move", "far"]

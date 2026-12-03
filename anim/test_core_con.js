@@ -5,7 +5,7 @@ const {Colony,P,NoCameraLog}=new Function(core+';return {Colony,P,NoCameraLog};'
 let fail=0;const chk=(name,ok,info)=>{console.log((ok?'ok  ':'FAIL')+' '+name+(info!==undefined?'  '+info:''));if(!ok)fail++};
 const mean=a=>a.reduce((p,q)=>p+q,0)/a.length;
 // 1. параметры те же, что в Python (sim_walk.py, значения по умолчанию)
-chk('параметры 5A.2 как в sim_walk.py',P.tau_c===400&&P.lag_b===15&&P.M_mat===25&&P.beta===1&&P.q_quorum===5&&P.T_q===20&&P.tau_q===300&&P.y_min===0.02&&P.y_age===120&&P.k0===20);
+chk('параметры 5A.2 как в sim_walk.py',P.tau_c===400&&P.lag_b===8&&P.M_mat===18&&P.beta===1&&P.q_quorum===5&&P.T_q===20&&P.tau_q===300&&P.y_min===0.02&&P.y_age===120&&P.k0===20);
 // 2. требует память пути: на камере контраст не включается
 const cam=new Colony(1000,{adaptive:true,reg4c:true,contrast:true});chk('на камере режим контраста не включается',!cam.con);
 // 3. ни камеры, ни хранимых рядов: заглушки бросают ошибку; за 2500 тиков обращений нет
