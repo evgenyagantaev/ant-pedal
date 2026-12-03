@@ -3,12 +3,12 @@ import sys, os, numpy as np
 from multiprocessing import Pool
 from sim_walk import PW, run
 B = dict(adapt=2, reg_ff=True, garr_res=-1.0, ki=0.1, dither_on=False, probes=False, feeder_wait=False, q_ref=10.0)
-NS = 16; BASE = 1000
+NS = 16; BASE = int(os.environ.get("BASE", 1000))
 def job(a):
     kw, s = a
     import os
     if os.environ.get("CTRL"):
-        o = run(PW(**B, sensor="path", K=60, decision="contrast", T=4000, t_rev=0, control=True, control_rate=2.2, **kw), BASE + s)
+        o = run(PW(**B, sensor="path", K=60, decision="contrast", T=8000, t_rev=4000, control=True, control_rate=2.2, **kw), BASE + s)
         return dict(fp=(o["pedal_est"][1500:] >= 0).mean())
     o = run(PW(**B, sensor="path", K=60, decision="contrast", T=8000, t_rev=4000, **kw), BASE + s)
     pe = o["pedal_est"]; z0, z1 = int(o["zpl"][0]), int(o["zpl"][1]); f = lambda m: int(np.flatnonzero(m)[0]) if m.any() else None

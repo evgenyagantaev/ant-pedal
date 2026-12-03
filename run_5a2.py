@@ -13,7 +13,8 @@ ABL = {"q3": C(q_quorum=3), "q4": C(q_quorum=4), "q7": C(q_quorum=7), "q9": C(q_
        "noyield": C(y_min=0.0), "yage250": C(y_age=250), "bb03": C(bias_belief=0.3), "Tq5": C(T_q=5), "Tq40": C(T_q=40),
        "k0_5": C(k0=5.0), "k0_100": C(k0=100.0), "taq100": C(tau_q=100.0), "taq1000": C(tau_q=1000.0),
        "clk05": C(clk_sigma=0.05), "clk10": C(clk_sigma=0.10), "H100": C(path_mem=100), "H400": C(path_mem=400)}
-SETS = {"tune": {"cam_K60": dict(B, K=60), "p60": P1(), "c2": C()},
+ABL_S = {k: ABL[k] for k in ("q3","q7","tc150","tc800","b03","b3","noyield","lagb30","lagb10","k0_100")}
+SETS = {"core": {"cam_K60": dict(B, K=60), "p60": P1(), "c2": C()}, "abl": dict({"c2": C()}, **ABL_S), "tune": {"cam_K60": dict(B, K=60), "p60": P1(), "c2": C()},
         "final": dict({"cam_K60": dict(B, K=60), "p60": P1(), "c2": C()}, **ABL)}
 if __name__ == "__main__":
     name, base, out = sys.argv[1], int(sys.argv[2]), sys.argv[3]
