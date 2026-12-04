@@ -51,7 +51,7 @@ button#bSlow:hover{background:#d4eedd}
    <label><input type="checkbox" id="cCtrl"> контроль: случайный сироп</label>
    <label title="АРХ 4b без проб и дизера: убеждение держится по гистерезису (снимается только после многих незначимых проверок подряд); сюрприз (еда не идёт, хотя вахта на педали) сбрасывает уверенность"><input type="checkbox" id="cAdapt" checked> адаптивное убеждение (4b)</label>
    <label title="АРХ 5A.1: у коррелятора нет камеры. Его единственный сенсор — память пути: каждый муравей помнит блоки последних 200 тиков и сдаёт их, когда возвращается в гнездо; колония делит отчёты на долю отчитавшихся. Переключение начинает симуляцию заново."><input type="checkbox" id="cPath" checked> сенсор: память пути (без камеры)</label>
-   <label title="АРХ 5A.2: решение без перестановочного теста и без хранимых рядов. В гнезде для каждого блока два затухающих числа — «сколько еды пришло вскоре после визита» и «сколько ушло муравьёв-тик», из них — контраст (прирост еды после визита по сравнению с остальными местами). Свободные муравьи тянутся к блокам с положительным контрастом из своей памяти пути; педаль принимается, когда в блоке собирается кворум (5 муравьёв подряд 20 тиков). Требует сенсор «память пути». Переключение начинает симуляцию заново."><input type="checkbox" id="cCon"> решение: контраст + кворум (без перестановочного теста)</label>
+   <label title="АРХ 5A.2: решение без перестановочного теста и без хранимых рядов. В гнезде для каждого блока два затухающих числа — «сколько еды пришло вскоре после визита» и «сколько ушло муравьёв-тик», из них — контраст (прирост еды после визита по сравнению с остальными местами). Свободные муравьи тянутся к блокам с положительным контрастом из своей памяти пути; педаль принимается, когда в блоке собирается кворум (5 муравьёв подряд 20 тиков). Требует сенсор «память пути». Переключение начинает симуляцию заново."><input type="checkbox" id="cCon" checked> решение: контраст + кворум (без перестановочного теста)</label>
    <label title="Педаль перестаёт давать сироп: проверка, замечает ли колония"><input type="checkbox" id="cDead"> педаль сломана</label>
   </div>
   <div class="row">
@@ -522,7 +522,7 @@ function formatSpeed(s){
  if(Number.isInteger(n))return '1 тик / '+n+' '+kadrov(n);
  return s.toFixed(2)+' тика/кадр';
 }
-let col=null,regOn=true,playing=false,speed=1/16,ctrl=false,showTrail=true,showCorr=true,adaptive=true,pathSensor=true,conSensor=false,pedalDead=false,banner='',bannerUntil=0;
+let col=null,regOn=true,playing=false,speed=1/16,ctrl=false,showTrail=true,showCorr=true,adaptive=true,pathSensor=true,conSensor=true,pedalDead=false,banner='',bannerUntil=0;
 let swapped=false,tickAccum=0,interp=0,picked=-1;
 let drag=null; // {k, from:'map'|'heat', dx, dy}
 
@@ -894,8 +894,9 @@ if(location.search.indexOf('pathtest')>=0){
  return;
 }
 if(location.search.indexOf('contest')>=0){
- // UI-тест 5A.2: переключатель есть, при включении сенсор — память пути, симуляция на паузе с тика 0; за прогон камера и ряды не читаются
- const res={present:!!$('cCon'),defaultOn:$('cCon').checked};
+ // UI-тест 5A.2: по умолчанию включён, сенсор — память пути, симуляция на паузе с тика 0; за прогон камера и ряды не читаются; выключение возвращает к перестановочному тесту (5A.1)
+ lastEv=0;newColony(1000);
+ const res={present:!!$('cCon'),defaultOn:$('cCon').checked,colConDefault:col.con,colPathDefault:col.path,tickOnLoad:col.t,playingOnLoad:playing};
  $('cCon').checked=true;$('cCon').dispatchEvent(new Event('change'));
  res.con=col.con;res.path=col.path;res.pathBox=$('cPath').checked;res.tick0=col.t;res.playing=playing;
  NoCameraLog.hits=0;NoCameraLog.seriesHits=0;newColony(1000);for(let k=0;k<2500;k++)col.step();
