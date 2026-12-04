@@ -129,7 +129,7 @@ def run(p: PW, seed: int, rec=None):
     dith = 1.0; dith_next = 0; dith_amp_cur = 0.0
     pedal_dead = False; conf = 0.0; sur_cnt = 0; fail_cnt = 0; ped_since = 0
     x_f = x_s = f_f = f_s = 0.0; delivered_y = 0; sur_events = []
-    keys = ["frac_pedal", "frac_feeder", "food", "syrup_prod", "n_A", "n_H", "n_P", "n_free", "pedal_est", "ystar", "n_h_target", "conf", "dith_amp", "sur_flag", "qema", "n_cand", "on_pedal_garr"]
+    keys = ["frac_pedal", "frac_feeder", "food", "syrup_prod", "n_A", "n_H", "n_P", "n_free", "pedal_est", "ystar", "n_h_target", "conf", "dith_amp", "sur_flag", "qema", "n_cand", "on_pedal_garr", "gar_n", "gar_est"]
     out = {k: np.zeros(p.T) for k in keys}
     maps = []; cur_map = (np.zeros(Pn), np.zeros(Pn, bool), 0.0)
     def release(idx):
@@ -454,6 +454,8 @@ def run(p: PW, seed: int, rec=None):
         out["pedal_est"][t] = pedal_est; out["ystar"][t] = ystar; out["n_h_target"][t] = n_h
         out["conf"][t] = conf; out["dith_amp"][t] = dith_amp_cur; out["qema"][t] = qema; out["n_cand"][t] = n_cand
         out["on_pedal_garr"][t] = ((kind == 1) & (state == 4)).sum()
+        gc_ = np.bincount(tpl[(kind == 1) & (tpl >= 0)], minlength=Pn); gb_ = int(np.argmax(gc_))   # наблюдатель (для сравнения с 5C): блок с самым большим гарнизоном
+        out["gar_n"][t] = gc_[gb_]; out["gar_est"][t] = gb_ if gc_[gb_] >= 5 else -1
         if rec is not None:
             rec(t, dict(pos=pos.copy(), state=state.copy(), kind=kind.copy(), carry=carry.copy(), pedal=pedal, pedal_est=pedal_est, ystar=ystar, cur_map=cur_map, syrup=syrup))
     out["maps"] = maps; out["zpl"] = zpl; out["sur_events"] = sur_events; out["nest_pl"] = nest_pl
