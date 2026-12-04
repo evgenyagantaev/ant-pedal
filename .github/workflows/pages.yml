@@ -1,0 +1,67 @@
+name: Deploy Pages
+
+on:
+  push:
+    branches: [main, develop]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          path: main
+
+      - name: Checkout develop
+        uses: actions/checkout@v4
+        with:
+          ref: develop
+          path: develop
+
+      - name: Assemble site
+        run: |
+          set -euo pipefail
+          mkdir -p site/develop
+          EXCLUDES=(
+            --exclude '.git/'
+            --exclude '.github/'
+            --exclude '__pycache__/'
+            --exclude '*.pkl'
+            --exclude '*.pyc'
+            --exclude '*.pyo'
+            --exclude '.pytest_cache/'
+            --exclude 'node_modules/'
+            --exclude '.venv/'
+            --exclude 'venv/'
+            --exclude '*.log'
+          )
+          rsync -a "${EXCLUDES[@]}" main/ site/
+          rsync -a "${EXCLUDES[@]}" develop/ site/develop/
+          touch site/.nojekyll
+
+      - name: Setup Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+      - name: Deploy
+        id: deployment
+        uses: actions/deploy-pages@v4
