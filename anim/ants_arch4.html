@@ -61,7 +61,7 @@ button#bSlow:hover{background:#d4eedd}
   <div id="belief">…</div><div class="small" id="food">…</div>
   <div class="cvs"><canvas id="heat" width="190" height="190" title="Перетащите зоны A и B"></canvas>
    <div id="info"></div></div>
-  <div class="small">карта корреляций 9×9 (все 81 блок 5×5): «сколько муравьёв <b>прошло</b> через блок → еда в кормушке»; считаются свободные муравьи везде, а вахта — только внутри блока педали (не в пути); несущие и сборщики — никогда. Цвет — корреляция в долях порога значимости (перестановочный максимум по всем блокам): тёмно-красное — выше порога, розовое — ниже, но положительная, голубое — отрицательная, серое — блок не проверялся (кормушка, гнездо или туда никто не заходил). Сюда тоже можно перетащить A и B: зона занимает ровно один блок. На гнездо и на чужой блок поставить нельзя, крайние неполные блоки тоже нельзя.</div>
+  <div class="small" id="corrNote">карта корреляций 9×9 (все 81 блок 5×5): «сколько муравьёв <b>прошло</b> через блок → еда в кормушке»; считаются свободные муравьи везде, а вахта — только внутри блока педали (не в пути); несущие и сборщики — никогда. Цвет — корреляция в долях порога значимости (перестановочный максимум по всем блокам): тёмно-красное — выше порога, розовое — ниже, но положительная, голубое — отрицательная, серое — блок не проверялся (кормушка, гнездо или туда никто не заходил). Сюда тоже можно перетащить A и B: зона занимает ровно один блок. На гнездо и на чужой блок поставить нельзя, крайние неполные блоки тоже нельзя.</div>
   <div class="small" id="conNote" style="display:none">Режим 5A.2 (контраст + кворум): цвет блока — контраст: насколько еда после визита в блок выше, чем после визитов в другие места, в долях фоновой скорости еды; тёмно-красное — контраст не меньше 1 (еда после визита вдвое выше фона). Перестановочного теста нет; педаль принимается по кворуму муравьёв-разведчиков, а не по порогу значимости.</div>
   <div class="small" id="c5Note" style="display:none">Режим 5C: карта 9×9 выше — то, что «чует» свободный муравей в зале разведки: контраст сытости (запах сытости на пятне по сравнению с фоном зала, с поправкой на запах «был тут»); тёмно-красное — контраст ≥ 0,3, серое — пятно почти не пахнет, исключено как район кормушки или проигрывает соседу. Зелёное кольцо — пятно, сильнее всего пахнущее в зале кормушек; ⭐ — где стоит самый большой гарнизон (≥ 5 вахтёров). Это видит только наблюдатель: в самой колонии нет ни убеждения, ни реестра — только запахи.</div>
   <div class="row small" id="halls" style="display:none;gap:10px;align-items:flex-start">
@@ -902,7 +902,7 @@ function updateInfo(){
  else{b=col.c5?'Большого гарнизона пока нет':'Колония пока не знает, где педаль';color='#666'}
  $('belief').textContent=b;$('belief').style.color=color;
 const foodLine=col.c5?('зал кормушек: сильнее всего пахнет '+describePlace(col.ystar)+(foodOk()?' ✓':' (там уже не кормушка)')+' · сборщиков '+col.nH+' · разведчиков отправлено '+col.nMis+', вахтёров по касаниям '+col.nQuor+', подтвердили отдачу '+col.nValid+', бросили '+col.nFail+' · сытость гнезда '+col.sNest.toFixed(2)):col.ystar>=0?('еда найдена: '+describePlace(col.ystar)+(foodOk()?'':' (уже не там)')+' · сборщиков в команде '+Math.round(col.nh)+(col.con?(' · разведчиков отправлено '+col.nMis+', сообщений о кворуме '+col.nQuor):(' · оценка лага '+(col.lagEst*P.bin)+' тиков'))):'еда пока не найдена';
- $('conNote').style.display=col.con&&!col.c5?'block':'none';$('c5Note').style.display=col.c5?'block':'none';
+ $('conNote').style.display=col.con&&!col.c5?'block':'none';$('c5Note').style.display=col.c5?'block':'none';$('corrNote').style.display=col.c5?'none':'block';
  $('food').textContent=foodLine;
  const fpS=col.fracPedal.slice(-100).reduce((a,b)=>a+b,0)/Math.max(1,Math.min(100,col.fracPedal.length)),fdS=col.foodHist.slice(-200).reduce((a,b)=>a+b,0)/Math.max(1,Math.min(200,col.foodHist.length));
  $('info').innerHTML=`тик <b>${col.t}</b><br>на педали: ${(fpS*100).toFixed(0)}%<br>еда/тик: ${fdS.toFixed(2)}<br>сироп у кормушки: ${col.syrup.toFixed(1)}<br>несут: ${col.nCarry}<br>гарнизон: ${col.nA}<br>сборщики: ${col.nH}${col.opts.reg4c&&col.ffOn?' (план '+col.nFF.toFixed(0)+')':''}<br>свободные: ${col.nFree}${col.c5?'<br>разведчики: '+col.nP+'<br>подтверждённых в гарнизоне: '+(col.conf*100).toFixed(0)+'%':'<br>порог значимости: '+col.thr.toFixed(2)+'<br>уверенность: '+(col.conf*100).toFixed(0)+'%'}`;
@@ -1072,7 +1072,7 @@ if(location.search.indexOf('pathtest')>=0){
  return;
 }
 if(location.search.indexOf('c5test')>=0){
- const res={present:!!$('c5C'),defaultOn:$('c5C').checked,colC5Default:!!col.c5};
+ lastEv=0;newColony(1000);const res={present:!!$('c5C'),defaultOn:$('c5C').checked,colC5Default:!!col.c5};
  $('c5C').checked=true;$('c5C').dispatchEvent(new Event('change'));res.c5=!!col.c5;res.tick0=col.t;res.playing=playing;
  NoCameraLog.hits=0;NoLogsLog.nestHits=0;NoLogsLog.colMarks=0;newColony(1002);for(let k=0;k<2500;k++)col.step();
  res.cameraHits=NoCameraLog.hits;res.nestHits=NoLogsLog.nestHits;res.colMarks=NoLogsLog.colMarks;res.belief=beliefOk();res.pedalEst=col.pedalEst;
