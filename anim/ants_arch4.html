@@ -985,6 +985,13 @@ if(location.search.indexOf('conshot')>=0){
  setSpeed(1/8);playing=false;$('bPlay').textContent='▶ Играть';handleEvents();$('banner').style.display='none';
  drawMap();drawHeat();drawChart();updateInfo();return;
 }
+if(location.search.indexOf('hallshot')>=0){ // ступень 1: переключатель включён программно, 2400 тиков, снимок; итоги — в #hallres
+ $('cHall').checked=true;hallOn=true;conSensor=true;pathSensor=true;$('cCon').checked=true;$('cPath').checked=true;lastEv=0;newColony(1000);for(let k=0;k<2400;k++)col.step();
+ setSpeed(1/8);playing=false;$('bPlay').textContent='▶ Играть';handleEvents();$('banner').style.display='none';
+ drawMap();drawHeat();drawHall();drawChart();updateInfo();
+ const pre=document.createElement('pre');pre.id='hallres';pre.textContent=JSON.stringify({hall:col.hall,t:col.t,marks:col.nMarks,mis:col.nMis,est:col.pedalEst,zpl:col.zpl,logHits:NoCameraLog.logHits,err:$('err').textContent,box:$('hallBox').style.display,note:$('hallNote').style.display});document.body.appendChild(pre);
+ return;
+}
 if(location.search.indexOf('pathshot')>=0){
  $('cPath').checked=true;pathSensor=true;lastEv=0;newColony(1000);for(let k=0;k<2400;k++)col.step();
  setSpeed(1/8);playing=false;$('bPlay').textContent='▶ Играть';handleEvents();$('banner').style.display='none';
