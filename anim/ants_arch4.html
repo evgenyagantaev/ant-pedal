@@ -52,8 +52,17 @@ button#bSlow:hover{background:#d4eedd}
    <label title="АРХ 4b без проб и дизера: убеждение держится по гистерезису (снимается только после многих незначимых проверок подряд); сюрприз (еда не идёт, хотя вахта на педали) сбрасывает уверенность"><input type="checkbox" id="cAdapt" checked> адаптивное убеждение (4b)</label>
    <label title="АРХ 5A.1: у коррелятора нет камеры. Его единственный сенсор — память пути: каждый муравей помнит блоки последних 200 тиков и сдаёт их, когда возвращается в гнездо; колония делит отчёты на долю отчитавшихся. Переключение начинает симуляцию заново."><input type="checkbox" id="cPath" checked> сенсор: память пути (без камеры)</label>
    <label title="АРХ 5A.2: решение без перестановочного теста и без хранимых рядов. В гнезде для каждого блока два затухающих числа — «сколько еды пришло вскоре после визита» и «сколько ушло муравьёв-тик», из них — контраст (прирост еды после визита по сравнению с остальными местами). Свободные муравьи тянутся к блокам с положительным контрастом из своей памяти пути; педаль принимается, когда в блоке собирается кворум (5 муравьёв подряд 20 тиков). Требует сенсор «память пути». Переключение начинает симуляцию заново."><input type="checkbox" id="cCon" checked> решение: контраст + кворум (без перестановочного теста)</label>
-   <label title="АРХ 5C: муравьи ничего не сообщают. В гнезде нет ни камеры, ни реестра, ни таблиц, ни проверок: только запахи в двух залах. Зал разведки — карта-отражение блоков: вернувшийся муравей (не сборщик) метит пятно своего последнего блока (по интегратору пути, с шумом) запахом «был тут» и запахом «сытость» — пропорционально своей сытости после кормления в гнезде. Зал кормушек метит только тот, кто вернулся с едой. Свободный муравей нюхает: где сытость выше обычного для зала — идёт проверить; где пахнет кормушкой — идёт собирать. Гарнизон собирается по касаниям (локальный кворум) и сам проверяет, что сытость растёт. Переключение начинает симуляцию заново."><input type="checkbox" id="c5C"> 5C: муравьи ничего не сообщают (два зала)</label>
+   <label title="АРХ 5C: муравьи ничего не сообщают. В гнезде нет ни камеры, ни реестра, ни таблиц, ни проверок: только запахи в двух залах. Зал разведки — карта-отражение блоков: вернувшийся муравей (не сборщик) метит пятно своего последнего блока (по интегратору пути, с шумом) запахом «был тут» и запахом «сытость» — пропорционально своей сытости после кормления в гнезде. Зал кормушек метит только тот, кто вернулся с едой. Свободный муравей нюхает: где сытость выше обычного для зала — идёт проверить; где пахнет кормушкой — идёт собирать. Гарнизон собирается по касаниям (локальный кворум) и сам проверяет, что сытость растёт. 5C.2: голодный вахтёр бросает пост, «пустая» метка ∝ голоду; остальные исправления — переключатели ниже. Переключение начинает симуляцию заново."><input type="checkbox" id="c5C"> 5C: муравьи ничего не сообщают (два зала)</label>
    <label title="Педаль перестаёт давать сироп: проверка, замечает ли колония"><input type="checkbox" id="cDead"> педаль сломана</label>
+  </div>
+  <div class="row small" id="fix5c" style="display:none">
+   <b>5C.2, исправления:</b>
+   <label title="(а1) Голодный свободный муравей (своя сытость низкая) с вероятностью ∝ голоду² идёт проверять пятно зала, даже слабо контрастное. На сидах настройки только мешало — по умолчанию выключено"><input type="checkbox" class="fx" data-k="hunger_explore"> (а1) голодные разведчики</label>
+   <label title="(а2) Подтверждённый вахтёр, у которого после смены своя сытость ниже 0,2, с вероятностью 0,3 бросает пост и снова свободен — неверный гарнизон в голодной колонии не держится вечно. Включено по умолчанию"><input type="checkbox" class="fx" data-k="hunger_leave"> (а2) голодный вахтёр уходит</label>
+   <label title="(б) Метка «сытость» в зале разведки — прирост своей сытости за вылазку (у тех, кто стоял в блоке: разведчики и вахтёры) плюс её уровень; бродяги метят уровень. На сидах настройки не помогло — выключено"><input type="checkbox" class="fx" data-k="gain_mark"> (б) метка прироста сытости</label>
+   <label title="(в) «Пустая» метка (основатель не дождался роста сытости) кладётся пропорционально голоду метящего: в сытой колонии почти не гасит пятно. Включено по умолчанию (выключить — постоянная метка, как в старом 5C)"><input type="checkbox" class="fx" data-k="ext_mode" data-on="hunger" data-off="const"> (в) «пустая» метка ∝ голоду</label>
+   <label title="(г) Разведчик, простоявший 40 тиков в блоке без гарнизона, если пятно тянуло его достаточно сильно, с вероятностью 0,1 встаёт основателем в одиночку (без кворума касаний). На сидах настройки не помогло: один муравей на педали даёт слишком мало сиропа, чтобы заметить это по своей сытости. Выключено"><input type="checkbox" class="fx" data-k="solo"> (г) основатель-одиночка</label>
+   <button id="bOld5C" type="button" title="Все исправления выключить — старый 5C">старый 5C</button> <button id="bDef5C" type="button">по умолчанию</button>
   </div>
   <div class="row">
    <label title="АРХ 4c: вахта набирается из своего резерва, число сборщиков задаётся заранее по ожидаемому сиропу, очередь у кормушки даёт только медленную ограниченную поправку. Гасит регулярные автоколебания с периодом 150–200 тиков, которые даёт обычный регулятор без упреждения (снять — вернуть его)"><input type="checkbox" id="cReg" checked> регулятор сборщиков 4c (без автоколебаний)</label>
@@ -513,7 +522,12 @@ class Colony{
 // Нет камеры, реестра еды, диспетчера, центрального убеждения, центральной проверки отдачи, детектора сюрприза, отчётов и логов.
 const P5={tau_g:15,K_s:30,pi_d:0.05,pi_a:5,pi_j:0.5,k_mark:1,tau_h:400,v0:5,v_min:3,r_floor:0.05,theta:0.03,beta5:5,p_max5:0.5,T_dwell:30,lat:true,sel_pow:3,
  excl_feeder:true,excl_nb:true,tau_F:100,F_thr:1,k_F:0.01,pc_max:0.6,p_quit:0.5,T_search:8,tau_e:10,q_enc:1.7,T_q5:20,q_off:0.3,T_off:60,
- d_up:0.15,d_abs:0.05,d_drop:0.3,y_fail:150,q_fcrowd:3.5,gs_dep:1,tau_gs:100,gs_thr:5,ext_V:20,theta_v:0.1,p_tand:0.5,W_tand:20,q_crowd:6,tand_c:true,p_att:0.05,q_bel:5,duty_jit:50};
+ d_up:0.15,d_abs:0.05,d_drop:0.3,y_fail:150,q_fcrowd:3.5,gs_dep:1,tau_gs:100,gs_thr:5,ext_V:20,theta_v:0.1,p_tand:0.5,W_tand:20,q_crowd:6,tand_c:true,p_att:0.05,q_bel:5,duty_jit:50,
+ // 5C.2: четыре исправления, каждое — свой флаг: (а) голод гонит на разведку, (б) метка — прирост своей сытости, (в) мягкая «пустая» метка, (г) основатель-одиночка
+  // по умолчанию (5C.2) включены (а2) уход голодного вахтёра и (в) «пустая» метка ∝ голоду; (а1), (б), (г) на сидах настройки не помогли — выключены
+ hunger_explore:false,h_probe:0.1,h_pow:2,h_dth:0.1,hunger_leave:true,s_hungry:0.2,h_leave:0.3,gain_mark:false,g_k:1,g_lvl:1,g_who:'post',ext_mode:'hunger',solo:false,T_solo:40,p_solo:0.1,c_solo:0.3};
+const P5_OLD={hunger_explore:false,hunger_leave:false,gain_mark:false,ext_mode:'const',ext_V:20,solo:false};   // старый 5C (до 5C.2)
+const P5_DEF=Object.assign({},P5);
 const NoLogsLog={nestHits:0,colMarks:0};
 class Colony5C extends Colony{
  constructor(seed,opts){
@@ -530,7 +544,7 @@ class Colony5C extends Colony{
   this.V=new Float64Array(NP);this.S=new Float64Array(NP);this.F=new Float64Array(NP);this.GS=new Float64Array(NP);this.G=0;this.sNest=0;
   this.dh=Math.exp(-1/P5.tau_h);this.dF=Math.exp(-1/P5.tau_F);this.dgs=Math.exp(-1/P5.tau_gs);this.dG=Math.exp(-1/P5.tau_g);
   this.cc=new Float64Array(NP);this.cand=new Uint8Array(NP);this.best=this.cc;this.tested=this.cand;this.thr=0.3;
-  this.nMis=0;this.nQuor=0;this.nValid=0;this.nFail=0;this.nDrop=0;this.nTand=0;this.ystar=-1;this.pedalEst=-1;this.conf=0;this.nh=0;
+  this.nMis=0;this.nQuor=0;this.nValid=0;this.nFail=0;this.nDrop=0;this.nTand=0;this.nHmis=0;this.nSolo=0;this.nHleave=0;this.soloTried=new Uint8Array(n);this.cPick=new Float64Array(n);this.hadQ=new Uint8Array(n);this.ystar=-1;this.pedalEst=-1;this.conf=0;this.nh=0;
  }
  // память вылазки: только своя; в фазе гнезда любое обращение — ошибка
  memChk(){if(this.nestPhase){NoLogsLog.nestHits++;throw new Error('5C: гнездо читает память вылазки муравья (лог)')}}
@@ -558,7 +572,8 @@ class Colony5C extends Colony{
     for(let dr=-1;dr<=1;dr++)for(let dc=-1;dc<=1;dc++){if(!P5.excl_nb&&(dr||dc))continue;const r2=pr+dr,q2=pc+dc;if(r2>=0&&r2<NB&&q2>=0&&q2<NB)ex[r2*NB+q2]=1}}
    for(let p=0;p<NP;p++)if(ex[p]){cand[p]=0;c[p]=0}}
   return [c,cand]}
- mark(i,s){for(const sp of this.memOwn(i)){this.V[sp]+=1;this.S[sp]+=s;if(this.kind[i]===2)NoLogsLog.colMarks++}}
+ smark(i,sNow){return P5.gain_mark&&(P5.g_who==='all'||this.kind[i]===1||this.kind[i]===3)?P5.g_k*Math.max(0,sNow-this.satDep[i])+P5.g_lvl*sNow:sNow} // (б) прирост своей сытости за вылазку или её уровень
+ mark(i,sNow){const s=this.smark(i,sNow);for(const sp of this.memOwn(i)){this.V[sp]+=1;this.S[sp]+=s;if(this.kind[i]===2)NoLogsLog.colMarks++}}
  step(){
   this.rPrev.set(this.r);this.cPrev.set(this.c);
   const t=this.t,n=N,st=this.state,carry=this.carry,kind=this.kind,tpl=this.tpl,r=this.r,c=this.c,o=this.opts,zm=this.zoneMap;
@@ -612,28 +627,34 @@ class Colony5C extends Colony{
    if(kind[i]===1){
     const b=tpl[i];let leave=!!this.quit[i],ext=false;
     if(!leave){
-     if(this.valid[i]){if(sNow<(1-P5.d_drop)*this.sRef[i]){leave=true;ext=true;this.nDrop++}else this.sRef[i]=0.7*this.sRef[i]+0.3*sNow}
+     if(this.valid[i]){if(sNow<(1-P5.d_drop)*this.sRef[i]){leave=true;ext=true;this.nDrop++}else if(P5.hunger_leave&&sNow<P5.s_hungry&&this.rnd()<P5.h_leave){leave=true;this.nHleave++}else this.sRef[i]=0.7*this.sRef[i]+0.3*sNow}
      else{if(sNow>=this.sRec[i]*(1+P5.d_up)+P5.d_abs&&C()[b]>=P5.theta_v){this.valid[i]=1;this.sRef[i]=sNow;this.nValid++}
       else if(t-this.career0[i]>=P5.y_fail){leave=true;ext=true;this.nFail++}}}
     if(!leave&&this.valid[i]&&this.rnd()<P5.p_att)leave=true;
-    if(leave){if(ext&&b>=0)this.V[b]+=P5.ext_V;kind[i]=-1;tpl[i]=-1;this.valid[i]=0;this.founder[i]=0;this.quit[i]=0}
+    if(leave){if(ext&&b>=0)this.V[b]+=P5.ext_V*(P5.ext_mode==='sat'?sNow:P5.ext_mode==='hunger'?1-sNow:1);kind[i]=-1;tpl[i]=-1;this.valid[i]=0;this.founder[i]=0;this.quit[i]=0;this.hadQ[i]=0}
     else if(this.valid[i]&&this.encSh[i]<P5.q_crowd&&(!P5.tand_c||C()[b]>=P5.theta_v)&&this.rnd()<P5.p_tand*(1-sNow)){st[i]=5;this.waitUntil[i]=t+P5.W_tand;this.depart(i);continue}
     else{this.send(i,b);this.depart(i);continue}
    }else if(kind[i]===3){kind[i]=-1;tpl[i]=-1}
    st[i]=0;tpl[i]=-1;this.depart(i);
    let rec=-1;for(let j=0;j<n;j++)if(st[j]===5){rec=j;break}
-   if(rec>=0){const b=tpl[rec];kind[i]=1;this.valid[i]=1;this.founder[i]=0;this.sRec[i]=sNow;this.sRef[i]=sNow;this.career0[i]=t;this.quit[i]=0;this.send(i,b);this.send(rec,b);this.nTand++;continue}
+   if(rec>=0){const b=tpl[rec];kind[i]=1;this.valid[i]=1;this.founder[i]=0;this.sRec[i]=sNow;this.sRef[i]=sNow;this.career0[i]=t;this.quit[i]=0;this.hadQ[i]=0;this.send(i,b);this.send(rec,b);this.nTand++;continue}
    let fm=0;for(let p=0;p<NP;p++)fm=Math.max(fm,this.F[p]);
    if(fm>=P5.F_thr&&this.rnd()<Math.min(P5.pc_max,P5.k_F*fm)){let s=0;for(let p=0;p<NP;p++)if(this.F[p]>=P5.F_thr)s+=this.F[p];let u=this.rnd()*s,pick=0;
     for(let p=0;p<NP;p++){if(this.F[p]<P5.F_thr)continue;u-=this.F[p];pick=p;if(u<=0)break}kind[i]=2;this.send(i,pick);continue}
-   const cc=this.contrast()[0];let mx=0,s=0;const wq=new Float64Array(NP);for(let p=0;p<NP;p++){const w=Math.max(cc[p]-P5.theta,0);if(w>mx)mx=w;wq[p]=Math.pow(w,P5.sel_pow);s+=wq[p]}
-   if(mx>0&&this.rnd()<Math.min(P5.p_max5,P5.beta5*mx)){let u=this.rnd()*s,pick=0;for(let p=0;p<NP;p++){if(wq[p]<=0)continue;u-=wq[p];pick=p;if(u<=0)break}kind[i]=3;this.send(i,pick);this.nMis++}
+   const [cc,cd]=this.contrast();let mx=0,s=0;const wq=new Float64Array(NP);for(let p=0;p<NP;p++){const w=Math.max(cc[p]-P5.theta,0);if(w>mx)mx=w;wq[p]=Math.pow(w,P5.sel_pow);s+=wq[p]}
+   if(mx>0&&this.rnd()<Math.min(P5.p_max5,P5.beta5*mx)){let u=this.rnd()*s,pick=0;for(let p=0;p<NP;p++){if(wq[p]<=0)continue;u-=wq[p];pick=p;if(u<=0)break}kind[i]=3;this.cPick[i]=cc[pick];this.send(i,pick);this.nMis++;continue}
+   let anyC=false;for(let p=0;p<NP;p++)if(cd[p]){anyC=true;break}
+   if(P5.hunger_explore&&anyC){const hg=1-this.sat[i]; // (а) голод: своя сытость низкая — идёт проверять и слабые пятна
+    if(this.rnd()<P5.h_probe*Math.pow(hg,P5.h_pow)){let sh=0;const wh=new Float64Array(NP);
+     for(let p=0;p<NP;p++){wh[p]=cd[p]?Math.pow(Math.max(cc[p]-P5.theta+P5.h_dth*hg,0),P5.sel_pow):0;sh+=wh[p]}
+     if(sh<=0){for(let p=0;p<NP;p++){wh[p]=cd[p]?1:0;sh+=wh[p]}}
+     let u=this.rnd()*sh,pick=0;for(let p=0;p<NP;p++){if(wh[p]<=0)continue;u-=wh[p];pick=p;if(u<=0)break}kind[i]=3;this.cPick[i]=cc[pick];this.send(i,pick);this.nMis++;this.nHmis++}}
   }
   for(const i of arr)if(st[i]!==5)this.randHead(i);
   for(let i=0;i<n;i++)if(st[i]===5){r[i]=this.nest[0];c[i]=this.nest[1]}
   // прибытие на место задания
   for(let i=0;i<n;i++)if(st[i]===3&&placeOf(r[i],c[i])===tpl[i]){st[i]=4;this.heldT[i]=t;
-   if(kind[i]===3){this.duty[i]=P5.T_dwell+this.randInt(0,40);this.enc[i]=0;this.streak[i]=0}else if(kind[i]===1){this.duty[i]=P.T_duty+this.randInt(0,P5.duty_jit);this.low[i]=0}}
+   if(kind[i]===3){this.duty[i]=P5.T_dwell+this.randInt(0,40);this.enc[i]=0;this.streak[i]=0;this.soloTried[i]=0}else if(kind[i]===1){this.duty[i]=P.T_duty+this.randInt(0,P5.duty_jit);this.low[i]=0}}
   // касания и кворум (только с патрулирующими сородичами рядом, в том же блоке)
   const pat=[];for(let i=0;i<n;i++)if(st[i]===4&&(kind[i]===1||kind[i]===3))pat.push(i);
   const de=1/P5.tau_e;
@@ -642,9 +663,13 @@ class Colony5C extends Colony{
   for(const i of pat){const b=placeOf(r[i],c[i]);
    if(kind[i]===3&&this.streak[i]>=P5.T_q5&&this.enc[i]<(this.GS[b]>=P5.gs_thr?P5.q_crowd:P5.q_fcrowd)){
     kind[i]=1;tpl[i]=b;this.heldT[i]=t;this.duty[i]=P.T_duty+this.randInt(0,P5.duty_jit);this.nQuor++;
-    this.founder[i]=this.GS[b]<P5.gs_thr?1:0;this.valid[i]=this.founder[i]?0:1;this.sRec[i]=this.satDep[i];this.sRef[i]=this.satDep[i];this.career0[i]=t;this.low[i]=0;this.quit[i]=0}
+    this.founder[i]=this.GS[b]<P5.gs_thr?1:0;this.valid[i]=this.founder[i]?0:1;this.sRec[i]=this.satDep[i];this.sRef[i]=this.satDep[i];this.career0[i]=t;this.low[i]=0;this.quit[i]=0;this.hadQ[i]=1}
+   else if(kind[i]===3&&P5.solo&&!this.soloTried[i]&&t-this.heldT[i]>=P5.T_solo){this.soloTried[i]=1; // (г) основатель в одиночку
+    if(this.GS[b]<P5.gs_thr&&b===tpl[i]&&this.cPick[i]>=P5.c_solo&&this.rnd()<P5.p_solo){kind[i]=1;this.heldT[i]=t;this.duty[i]=P.T_duty+this.randInt(0,P5.duty_jit);this.nSolo++;
+     this.founder[i]=1;this.valid[i]=0;this.sRec[i]=this.satDep[i];this.sRef[i]=this.satDep[i];this.career0[i]=t;this.low[i]=0;this.quit[i]=0;this.hadQ[i]=0}}
    else if(kind[i]===1){if(!this.valid[i]&&this.GS[b]>=P5.gs_thr){this.valid[i]=1;this.sRef[i]=Math.max(this.sRef[i],this.satDep[i])}
-    this.low[i]=this.enc[i]<P5.q_off?this.low[i]+1:0;if(this.low[i]>=P5.T_off){this.quit[i]=1;st[i]=1}}}
+    if(this.enc[i]>=P5.q_enc)this.hadQ[i]=1;
+    if(P5.solo&&!this.hadQ[i])this.low[i]=0;else this.low[i]=this.enc[i]<P5.q_off?this.low[i]+1:0;if(this.low[i]>=P5.T_off){this.quit[i]=1;st[i]=1}}}
   for(const i of pat)if(kind[i]===1&&this.valid[i]&&st[i]===4)this.GS[placeOf(r[i],c[i])]+=P5.gs_dep;
   // феромон тропы (как в АРХ 4)
   for(let i=0;i<n;i++)if(st[i]===1&&carry[i])T[r[i]*L+c[i]]+=P.q_food;
@@ -664,7 +689,7 @@ class Colony5C extends Colony{
   this.t++;
  }
 }
-if(typeof module!=='undefined')module.exports={Colony,P,Colony5C,P5,NoLogsLog,NoCameraLog};
+if(typeof module!=='undefined')module.exports={Colony,P,Colony5C,P5,P5_OLD,P5_DEF,NoLogsLog,NoCameraLog};
 </script>
 
 <script id="ui">
@@ -901,7 +926,7 @@ function updateInfo(){
  if(col.pedalEst>=0){const ok=beliefOk();b=(col.c5?'Гарнизон стоит: ':'Колония считает: педаль = ')+describePlace(col.pedalEst)+' '+(ok?'✓ верно':'✗ устарело или не туда');color=ok?'#1f9d55':'#c0392b'}
  else{b=col.c5?'Большого гарнизона пока нет':'Колония пока не знает, где педаль';color='#666'}
  $('belief').textContent=b;$('belief').style.color=color;
-const foodLine=col.c5?('зал кормушек: сильнее всего пахнет '+describePlace(col.ystar)+(foodOk()?' ✓':' (там уже не кормушка)')+' · сборщиков '+col.nH+' · разведчиков отправлено '+col.nMis+', вахтёров по касаниям '+col.nQuor+', подтвердили отдачу '+col.nValid+', бросили '+col.nFail+' · сытость гнезда '+col.sNest.toFixed(2)):col.ystar>=0?('еда найдена: '+describePlace(col.ystar)+(foodOk()?'':' (уже не там)')+' · сборщиков в команде '+Math.round(col.nh)+(col.con?(' · разведчиков отправлено '+col.nMis+', сообщений о кворуме '+col.nQuor):(' · оценка лага '+(col.lagEst*P.bin)+' тиков'))):'еда пока не найдена';
+const foodLine=col.c5?('зал кормушек: сильнее всего пахнет '+describePlace(col.ystar)+(foodOk()?' ✓':' (там уже не кормушка)')+' · сборщиков '+col.nH+' · разведчиков отправлено '+col.nMis+', вахтёров по касаниям '+col.nQuor+', подтвердили отдачу '+col.nValid+', бросили '+col.nFail+(P5.hunger_leave?', ушли голодными '+col.nHleave:'')+(P5.hunger_explore?', разведчиков по голоду '+col.nHmis:'')+(P5.solo?', основателей-одиночек '+col.nSolo:'')+' · сытость гнезда '+col.sNest.toFixed(2)):col.ystar>=0?('еда найдена: '+describePlace(col.ystar)+(foodOk()?'':' (уже не там)')+' · сборщиков в команде '+Math.round(col.nh)+(col.con?(' · разведчиков отправлено '+col.nMis+', сообщений о кворуме '+col.nQuor):(' · оценка лага '+(col.lagEst*P.bin)+' тиков'))):'еда пока не найдена';
  $('conNote').style.display=col.con&&!col.c5?'block':'none';$('c5Note').style.display=col.c5?'block':'none';$('corrNote').style.display=col.c5?'none':'block';
  $('food').textContent=foodLine;
  const fpS=col.fracPedal.slice(-100).reduce((a,b)=>a+b,0)/Math.max(1,Math.min(100,col.fracPedal.length)),fdS=col.foodHist.slice(-200).reduce((a,b)=>a+b,0)/Math.max(1,Math.min(200,col.foodHist.length));
@@ -993,7 +1018,12 @@ $('cAdapt').onchange=e=>{adaptive=e.target.checked;col.opts.adaptive=adaptive;sa
 $('cCon').onchange=e=>{conSensor=e.target.checked;if(conSensor){pathSensor=true;$('cPath').checked=true}playing=false;$('bPlay').textContent='▶ Играть';newColony();say(conSensor?'Решение: контраст + кворум, без перестановочного теста. Симуляция начата заново':'Решение: перестановочный тест (5A.1). Симуляция начата заново',250)};
 $('cPath').onchange=e=>{pathSensor=e.target.checked;if(!pathSensor&&conSensor){conSensor=false;$('cCon').checked=false}playing=false;$('bPlay').textContent='▶ Играть';newColony();say(pathSensor?'Сенсор: память пути, камеры нет. Симуляция начата заново':'Сенсор: камера. Симуляция начата заново',250)};
 $('cReg').onchange=e=>{regOn=e.target.checked;col.opts.reg4c=regOn;say(regOn?'Регулятор 4c: вахта из резерва, сборщики по упреждающей оценке':'Обычный регулятор: сборщики и вахта делят общий пул — возможны автоколебания',200)};
-$('c5C').onchange=e=>{c5=e.target.checked;playing=false;$('bPlay').textContent='▶ Играть';newColony();say(c5?'5C: муравьи ничего не сообщают. Знание — только запахи в двух залах гнезда. Симуляция начата заново':'5C выключен: прежний режим. Симуляция начата заново',260)};
+function syncFix(){document.querySelectorAll('.fx').forEach(el=>{const k=el.dataset.k;el.checked=el.dataset.on?P5[k]===el.dataset.on:!!P5[k]});$('fix5c').style.display=c5?'flex':'none'}
+document.querySelectorAll('.fx').forEach(el=>{el.onchange=()=>{const k=el.dataset.k;P5[k]=el.dataset.on?(el.checked?el.dataset.on:el.dataset.off):el.checked;
+ playing=false;$('bPlay').textContent='▶ Играть';newColony();say('5C.2: '+el.parentNode.textContent.trim()+(el.checked?' — включено':' — выключено')+'. Симуляция начата заново',220)}});
+$('bOld5C').onclick=()=>{Object.assign(P5,P5_OLD);syncFix();playing=false;$('bPlay').textContent='▶ Играть';newColony();say('Старый 5C (все исправления выключены). Симуляция начата заново',220)};
+$('bDef5C').onclick=()=>{Object.assign(P5,P5_DEF);syncFix();playing=false;$('bPlay').textContent='▶ Играть';newColony();say('5C.2 по умолчанию. Симуляция начата заново',220)};
+$('c5C').onchange=e=>{c5=e.target.checked;syncFix();playing=false;$('bPlay').textContent='▶ Играть';newColony();say(c5?'5C: муравьи ничего не сообщают. Знание — только запахи в двух залах гнезда. Симуляция начата заново':'5C выключен: прежний режим. Симуляция начата заново',260)};
 $('cDead').onchange=e=>{pedalDead=e.target.checked;col.opts.pedalDead=pedalDead;say(pedalDead?'Педаль сломана: сироп больше не капает. Заметит ли колония?':'Педаль снова работает',200)};
 
 window._antUI={get col(){return col},setSpeed,formatSpeed,sliderToSpeed,speedToSlider,beginDrag,onDragMove,endDrag,newColony,get speed(){return speed},get interp(){return interp},describePlace};
@@ -1077,12 +1107,14 @@ if(location.search.indexOf('c5test')>=0){
  NoCameraLog.hits=0;NoLogsLog.nestHits=0;NoLogsLog.colMarks=0;newColony(1002);for(let k=0;k<2500;k++)col.step();
  res.cameraHits=NoCameraLog.hits;res.nestHits=NoLogsLog.nestHits;res.colMarks=NoLogsLog.colMarks;res.belief=beliefOk();res.pedalEst=col.pedalEst;
  handleEvents();drawMap();drawHeat();drawHalls();drawChart();updateInfo();res.err=$('err').textContent;res.note=$('c5Note').style.display;res.halls=$('halls').style.display;
+ res.fixShown=$('fix5c').style.display;res.fix=[...document.querySelectorAll('.fx')].map(el=>el.dataset.k+':'+(el.checked?1:0)).join(',');
  $('c5C').checked=false;$('c5C').dispatchEvent(new Event('change'));res.c5AfterOff=!!col.c5;res.hallsAfterOff=(drawHalls(),$('halls').style.display);
  const pre=document.createElement('pre');pre.id='c5test';pre.textContent=JSON.stringify(res);document.body.appendChild(pre);
  return;
 }
 if(location.search.indexOf('c5shot')>=0){
- $('c5C').checked=true;c5=true;lastEv=0;newColony(1002);for(let k=0;k<2400;k++)col.step();
+ const shSeed=+(location.search.match(/c5shot=(\d+)/)||[0,1002])[1],shT=+(location.search.match(/shotT=(\d+)/)||[0,2400])[1];
+ $('c5C').checked=true;c5=true;syncFix();lastEv=0;newColony(shSeed);for(let k=0;k<shT;k++)col.step();
  setSpeed(1/8);playing=false;$('bPlay').textContent='▶ Играть';handleEvents();$('banner').style.display='none';
  drawMap();drawHeat();drawHalls();drawChart();updateInfo();return;
 }

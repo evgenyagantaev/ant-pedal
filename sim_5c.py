@@ -116,9 +116,41 @@ class PC(PW):
     att_sat: bool = False         # убыль ∝ сытости: p_att·s (сытая колония отпускает вахтёров)
     p_att: float = 0.05           # подтверждённый вахтёр бросает блок после смены с такой вероятностью (естественная убыль)
     q_bel: int = 5                # измерение: убеждение = блок с ≥ q_bel верными вахтёрами
+    # ---- 5C.2: четыре исправления; каждое — свой флаг (для абляций). Старый 5C = всё выключено и ext_V=20 (см. OLD5C).
+    # По умолчанию (5C.2) включены только (а2) и (в): остальные на сидах настройки не помогли (tune_5c_log.md, results_5c2_ablation.md).
+    # (а) голод гонит на разведку: свободный муравей после кормёжки в гнезде с вероятностью h_probe·голод^h_pow идёт проверять пятно зала,
+    #     даже слабо контрастное (порог снижен на h_dth·голод); голод = 1 − СВОЯ сытость. Без пятен-кандидатов — просто бродит.
+    hunger_explore: bool = False  # (а1) голодные разведчики — на сидах настройки только вредило (см. tune_5c_log.md), по умолчанию выключено
+    h_probe: float = 0.1
+    h_pow: float = 2.0
+    h_dth: float = 0.1
+    # (а2) голодный подтверждённый вахтёр (своя сытость после смены < s_hungry) бросает пост с вероятностью h_leave и снова свободен
+    hunger_leave: bool = True
+    s_hungry: float = 0.2
+    h_leave: float = 0.3
+    # (б) метка «сытость» — прирост своей сытости за вылазку: S += g_k·max(0, s_после − s_при_уходе) + g_lvl·s_после
+    gain_mark: bool = False
+    g_k: float = 1.0
+    g_lvl: float = 1.0
+    g_who: str = "post"            # "all" — прирост метят все; "post" — только стоявшие в блоке (разведчик/вахтёр), бродяги метят уровень
+    # (в) «пустая» метка мягче: V += ext_V·множитель; "const" — 1, "sat" — своя сытость s, "hunger" — голод 1 − s
+    ext_mode: str = "hunger"
+    # (г) основатель в одиночку: разведчик, простоявший T_solo тиков в блоке без запаха гарнизона, с вероятностью p_solo встаёт основателем
+    #     сам (без кворума); проверка отдачи — та же, по своей сытости; «кворум пропал» касается только тех, у кого он был
+    solo: bool = False
+    T_solo: int = 40
+    p_solo: float = 0.1
+    c_solo: float = 0.3           # ...только если пятно тянуло его хотя бы так сильно (контраст при выборе, своё ощущение)
+    rng_burn: int = 0             # измерение шума: сжечь столько случайных чисел в начале (модель та же, другой поток случайностей)
+
+# старый 5C (до исправлений 5C.2) — для сравнения и абляций
+OLD5C = dict(hunger_explore=False, hunger_leave=False, gain_mark=False, ext_mode="const", ext_V=20.0, solo=False)
+# все четыре исправления включены (значения «включённого» варианта — лучшие из опробованных на сидах настройки)
+ALL4 = dict(hunger_explore=True, hunger_leave=True, gain_mark=True, ext_mode="hunger", solo=True)
 
 def run(p: PC, seed: int, rec=None):
     rng = np.random.default_rng(seed)
+    if p.rng_burn: rng.random(p.rng_burn)
     N, L = p.N, p.L; Pn = NB * NB
     nest = np.array([L // 2, L // 2]); nest_pl = place_of(*nest)
     zc = [[L // 2, L // 2 - p.zone_dist], [L // 2, L // 2 + p.zone_dist]]
@@ -156,6 +188,7 @@ def run(p: PC, seed: int, rec=None):
     keys = ["frac_pedal", "frac_feeder", "food", "syrup_prod", "n_A", "n_H", "n_P", "n_free", "pedal_est", "hall_est", "gar_n", "conf", "dith_amp",
             "n_h_target", "qema", "n_cand", "sur_flag", "G"]
     out = {k: np.zeros(p.T) for k in keys}
+    solo_tried = np.zeros(N, bool); c_pick = np.zeros(N); had_q = np.zeros(N, bool); n_hmis = 0; n_solo = 0; n_hleave = 0
     hist = []; ev_log = []; n_att = 0; n_tand = 0; wait_until = np.zeros(N, int); n_mis = 0; n_quor = 0; n_valid = 0; n_fail = 0; n_drop = 0
 
     def est_spot(idx, vec):
@@ -268,6 +301,11 @@ def run(p: PC, seed: int, rec=None):
         delivered = int(carry[arr].sum()); G += delivered
         if CEN: fq += (delivered - fq) / p.y_tau
         s_now = G / (G + p.K_s)
+        def smark(i):
+            """сколько запаха «сытость» кладёт метящий: уровень своей сытости или (б) её прирост за вылазку"""
+            if not p.sat_scent: return 0.0
+            if p.gain_mark and (p.g_who == "all" or kind[i] in (1, 3)): return p.g_k * max(0.0, s_now - sat_dep[i]) + p.g_lvl * s_now
+            return s_now
         rnd_order = rng.permutation(arr); cc_ = None
         wx = np.where((state == 5) & (wait_until <= t))[0]
         for r_ in wx: send(int(r_), tpl[r_])
@@ -277,23 +315,24 @@ def run(p: PC, seed: int, rec=None):
                 if REG: reg[pick_sp[i]] += 1
                 else: F[pick_sp[i]] += 1.0                  # зал кормушек: метит только вернувшийся С едой
                 if p.forager_mark:
-                    for sp_ in mem.own(i): V[sp_] += 1.0; S[sp_] += s_now if p.sat_scent else 0.0
+                    for sp_ in mem.own(i): V[sp_] += 1.0; S[sp_] += smark(i)
                 carry[i] = False
                 if kind[i] == 2 or p.free_to_col:
                     kind[i] = 2; send(i, pick_sp[i]); depart(np.array([i])); continue
                 kind[i] = -1
             elif kind[i] == 2:                              # сборщик вернулся пустым
                 if p.forager_mark:
-                    for sp_ in mem.own(i): V[sp_] += 1.0; S[sp_] += s_now if p.sat_scent else 0.0
+                    for sp_ in mem.own(i): V[sp_] += 1.0; S[sp_] += smark(i)
                 if rng.random() < p.p_quit: kind[i] = -1; tpl[i] = -1; state[i] = 0; depart(np.array([i])); continue
                 send(i, tpl[i]); depart(np.array([i])); continue
             else:                                           # не-сборщик: метит зал разведки
-                for sp_ in mem.own(i): V[sp_] += 1.0; S[sp_] += s_now if p.sat_scent else 0.0
+                for sp_ in mem.own(i): V[sp_] += 1.0; S[sp_] += smark(i)
             if kind[i] == 1:                                # вахтёр после смены: своя проверка отдачи
                 b = tpl[i]; leave = quit_[i]; ext = False
                 if not leave and p.check == "local":
                     if valid[i]:
                         if s_now < (1 - p.d_drop) * s_ref[i]: leave = True; ext = True; n_drop += 1
+                        elif p.hunger_leave and s_now < p.s_hungry and rng.random() < p.h_leave: leave = True; n_hleave += 1   # (а) голодный вахтёр уходит
                         else: s_ref[i] = 0.7 * s_ref[i] + 0.3 * s_now
                     else:
                         if cc_ is None: cc_ = contrast()[0]
@@ -301,8 +340,8 @@ def run(p: PC, seed: int, rec=None):
                         elif t - career0[i] >= p.y_fail: leave = True; ext = True; n_fail += 1
                 if not leave and valid[i] and rng.random() < p.p_att * (s_now if p.att_sat else 1.0): leave = True; n_att += 1
                 if leave:
-                    if ext and b >= 0: V[b] += p.ext_V                      # угасание: «был тут, а сытости нет»
-                    kind[i] = -1; tpl[i] = -1; valid[i] = False; founder[i] = False; quit_[i] = False
+                    if ext and b >= 0: V[b] += p.ext_V * (s_now if p.ext_mode == "sat" else (1.0 - s_now) if p.ext_mode == "hunger" else 1.0)   # угасание: «был тут, а сытости нет»
+                    kind[i] = -1; tpl[i] = -1; valid[i] = False; founder[i] = False; quit_[i] = False; had_q[i] = False
                 elif valid[i] and enc_sh[i] < p.q_crowd and (not p.tand_c or (cc_ if cc_ is not None else contrast()[0])[b] >= p.theta_v) and rng.random() < p.p_tand * (1 - s_now):    # тандем: ждёт у входа свободного сородича
                     state[i] = 5; wait_until[i] = t + p.W_tand; depart(np.array([i])); continue
                 else:
@@ -315,7 +354,7 @@ def run(p: PC, seed: int, rec=None):
             wt = np.where(state == 5)[0]
             if len(wt):
                 r_ = int(wt[0]); b = tpl[r_]
-                kind[i] = 1; valid[i] = True; founder[i] = False; s_rec[i] = s_now; s_ref[i] = s_now; career0[i] = t; quit_[i] = False
+                kind[i] = 1; valid[i] = True; founder[i] = False; s_rec[i] = s_now; s_ref[i] = s_now; career0[i] = t; quit_[i] = False; had_q[i] = False
                 send(i, b); send(r_, b); n_tand += 1; continue
             if REG:
                 if reg.max() > 0.02:
@@ -330,7 +369,13 @@ def run(p: PC, seed: int, rec=None):
             if wgt.sum() > 0:
                 pt = min(p.p_max5, p.beta5 * wgt.max())
                 if rng.random() < pt:
-                    wq = wgt ** p.sel_pow; kind[i] = 3; send(i, int(rng.choice(Pn, p=wq / wq.sum()))); n_mis += 1
+                    wq = wgt ** p.sel_pow; kind[i] = 3; sp_ = int(rng.choice(Pn, p=wq / wq.sum())); c_pick[i] = c_[sp_]; send(i, sp_); n_mis += 1; continue
+            if p.hunger_explore and cand.any():     # (а) голод: своя сытость низкая — идёт проверять и слабые пятна
+                hg = 1.0 - sat[i]
+                if rng.random() < p.h_probe * hg ** p.h_pow:
+                    wh = np.where(cand, np.maximum(c_ - p.theta + p.h_dth * hg, 0.0), 0.0) ** p.sel_pow
+                    if wh.sum() <= 0: wh = cand.astype(float)
+                    kind[i] = 3; sp_ = int(rng.choice(Pn, p=wh / wh.sum())); c_pick[i] = c_[sp_]; send(i, sp_); n_mis += 1; n_hmis += 1
         if len(arr):
             h = rng.normal(size=(len(arr), 2)); head[arr] = h / np.linalg.norm(h, axis=1)[:, None]
         # ---------- прибытие на место задания
@@ -339,7 +384,7 @@ def run(p: PC, seed: int, rec=None):
             av = en[cpl[en] == tpl[en]]
             state[av] = 4; held_t[av] = t
             for i in av:
-                if kind[i] == 3: duty[i] = p.T_dwell + rng.integers(0, 40); enc[i] = 0.0; streak[i] = 0
+                if kind[i] == 3: duty[i] = p.T_dwell + rng.integers(0, 40); enc[i] = 0.0; streak[i] = 0; solo_tried[i] = False
                 elif kind[i] == 1: duty[i] = p.T_duty + rng.integers(0, p.duty_jit); low[i] = 0
         # ---------- касания и кворум
         pat = np.where((state == 4) & ((kind == 1) | (kind == 3)))[0]
@@ -360,10 +405,18 @@ def run(p: PC, seed: int, rec=None):
                 if kind[i] == 3 and streak[i] >= p.T_q5 and enc[i] < (p.q_crowd if GS[b] >= p.gs_thr else p.q_fcrowd):     # кворум (и не тесно): разведчик становится вахтёром
                     kind[i] = 1; tpl[i] = b; held_t[i] = t; duty[i] = p.T_duty + rng.integers(0, p.duty_jit); n_quor += 1
                     founder[i] = GS[b] < p.gs_thr; valid[i] = (not founder[i]) or p.check != "local"
-                    s_rec[i] = sat_dep[i]; s_ref[i] = sat_dep[i]; career0[i] = t; low[i] = 0; quit_[i] = False
+                    s_rec[i] = sat_dep[i]; s_ref[i] = sat_dep[i]; career0[i] = t; low[i] = 0; quit_[i] = False; had_q[i] = True
+                elif kind[i] == 3 and p.solo and not solo_tried[i] and t - held_t[i] >= p.T_solo:    # (г) основатель в одиночку
+                    solo_tried[i] = True
+                    if GS[b] < p.gs_thr and b == tpl[i] and c_pick[i] >= p.c_solo and rng.random() < p.p_solo:
+                        kind[i] = 1; held_t[i] = t; duty[i] = p.T_duty + rng.integers(0, p.duty_jit); n_solo += 1
+                        founder[i] = True; valid[i] = p.check != "local"
+                        s_rec[i] = sat_dep[i]; s_ref[i] = sat_dep[i]; career0[i] = t; low[i] = 0; quit_[i] = False; had_q[i] = False
                 elif kind[i] == 1:
                     if not valid[i] and GS[b] >= p.gs_thr: valid[i] = True; s_ref[i] = max(s_ref[i], sat_dep[i])
-                    low[i] = low[i] + 1 if enc[i] < p.q_off else 0
+                    if enc[i] >= p.q_enc: had_q[i] = True
+                    if p.solo and not had_q[i]: low[i] = 0          # (г) у одиночки кворума не было — пропасть нечему
+                    else: low[i] = low[i] + 1 if enc[i] < p.q_off else 0
                     if low[i] >= p.T_off: quit_[i] = True; state[i] = 1     # кворум пропал: домой и бросить
             gv = pat[(kind[pat] == 1) & valid[pat] & (state[pat] == 4)]
             np.add.at(GS, cpl[gv], p.gs_dep)
@@ -402,4 +455,5 @@ def run(p: PC, seed: int, rec=None):
             rec(t, dict(pos=pos.copy(), state=state.copy(), kind=kind.copy(), carry=carry.copy(), pedal=pedal, V=V.copy(), S=S.copy(), F=F.copy(), GS=GS.copy(), G=G))
     out["zpl"] = zpl; out["nest_pl"] = nest_pl; out["sur_events"] = []; out["maps"] = hist
     out["ev_log"] = ev_log; out["n_mis"] = n_mis; out["n_quor"] = n_quor; out["n_valid"] = n_valid; out["n_fail"] = n_fail; out["n_drop"] = n_drop; out["n_att"] = n_att; out["n_tand"] = n_tand
+    out["n_hmis"] = n_hmis; out["n_solo"] = n_solo; out["n_hleave"] = n_hleave
     return out
