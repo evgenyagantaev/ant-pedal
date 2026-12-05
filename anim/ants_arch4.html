@@ -515,8 +515,10 @@ const P5={tau_g:15,K_s:30,pi_d:0.05,pi_a:5,pi_j:0.5,k_mark:1,tau_h:400,v0:5,v_mi
  excl_feeder:true,excl_nb:true,tau_F:100,F_thr:1,k_F:0.01,pc_max:0.6,p_quit:0.5,T_search:8,tau_e:10,q_enc:1.7,T_q5:20,q_off:0.3,T_off:60,
  d_up:0.15,d_abs:0.05,d_drop:0.3,y_fail:150,q_fcrowd:3.5,gs_dep:1,tau_gs:100,gs_thr:5,ext_V:20,theta_v:0.1,p_tand:0.5,W_tand:20,q_crowd:6,tand_c:true,p_att:0.05,q_bel:5,duty_jit:50,
  // 5C.2: четыре исправления, каждое — свой флаг: (а) голод гонит на разведку, (б) метка — прирост своей сытости, (в) мягкая «пустая» метка, (г) основатель-одиночка
- hunger_explore:false,h_probe:0.3,h_pow:2,h_dth:0.1,s_hungry:0.15,h_leave:0.3,gain_mark:false,g_k:1,g_lvl:0,g_who:'all',ext_mode:'const',solo:false,T_solo:20,p_solo:0.3,c_solo:0};
-const P5_OLD={hunger_explore:false,gain_mark:false,ext_mode:'const',ext_V:20,solo:false};   // старый 5C (до 5C.2)
+  // по умолчанию (5C.2) включены (а2) уход голодного вахтёра и (в) «пустая» метка ∝ голоду; (а1), (б), (г) на сидах настройки не помогли — выключены
+ hunger_explore:false,h_probe:0.1,h_pow:2,h_dth:0.1,hunger_leave:true,s_hungry:0.2,h_leave:0.3,gain_mark:false,g_k:1,g_lvl:1,g_who:'post',ext_mode:'hunger',solo:false,T_solo:40,p_solo:0.1,c_solo:0.3};
+const P5_OLD={hunger_explore:false,hunger_leave:false,gain_mark:false,ext_mode:'const',ext_V:20,solo:false};   // старый 5C (до 5C.2)
+const P5_DEF=Object.assign({},P5);
 const NoLogsLog={nestHits:0,colMarks:0};
 class Colony5C extends Colony{
  constructor(seed,opts){
@@ -616,7 +618,7 @@ class Colony5C extends Colony{
    if(kind[i]===1){
     const b=tpl[i];let leave=!!this.quit[i],ext=false;
     if(!leave){
-     if(this.valid[i]){if(sNow<(1-P5.d_drop)*this.sRef[i]){leave=true;ext=true;this.nDrop++}else if(P5.hunger_explore&&sNow<P5.s_hungry&&this.rnd()<P5.h_leave){leave=true;this.nHleave++}else this.sRef[i]=0.7*this.sRef[i]+0.3*sNow}
+     if(this.valid[i]){if(sNow<(1-P5.d_drop)*this.sRef[i]){leave=true;ext=true;this.nDrop++}else if(P5.hunger_leave&&sNow<P5.s_hungry&&this.rnd()<P5.h_leave){leave=true;this.nHleave++}else this.sRef[i]=0.7*this.sRef[i]+0.3*sNow}
      else{if(sNow>=this.sRec[i]*(1+P5.d_up)+P5.d_abs&&C()[b]>=P5.theta_v){this.valid[i]=1;this.sRef[i]=sNow;this.nValid++}
       else if(t-this.career0[i]>=P5.y_fail){leave=true;ext=true;this.nFail++}}}
     if(!leave&&this.valid[i]&&this.rnd()<P5.p_att)leave=true;
@@ -678,7 +680,7 @@ class Colony5C extends Colony{
   this.t++;
  }
 }
-if(typeof module!=='undefined')module.exports={Colony,P,Colony5C,P5,P5_OLD,NoLogsLog,NoCameraLog};
+if(typeof module!=='undefined')module.exports={Colony,P,Colony5C,P5,P5_OLD,P5_DEF,NoLogsLog,NoCameraLog};
 </script>
 
 <script id="ui">

@@ -116,32 +116,36 @@ class PC(PW):
     att_sat: bool = False         # убыль ∝ сытости: p_att·s (сытая колония отпускает вахтёров)
     p_att: float = 0.05           # подтверждённый вахтёр бросает блок после смены с такой вероятностью (естественная убыль)
     q_bel: int = 5                # измерение: убеждение = блок с ≥ q_bel верными вахтёрами
-    # ---- 5C.2: четыре исправления; каждое — свой флаг (для абляций). Старый 5C = все четыре выключены и ext_V=20 (см. OLD5C).
+    # ---- 5C.2: четыре исправления; каждое — свой флаг (для абляций). Старый 5C = всё выключено и ext_V=20 (см. OLD5C).
+    # По умолчанию (5C.2) включены только (а2) и (в): остальные на сидах настройки не помогли (tune_5c_log.md, results_5c2_ablation.md).
     # (а) голод гонит на разведку: свободный муравей после кормёжки в гнезде с вероятностью h_probe·голод^h_pow идёт проверять пятно зала,
     #     даже слабо контрастное (порог снижен на h_dth·голод); голод = 1 − СВОЯ сытость. Без пятен-кандидатов — просто бродит.
-    hunger_explore: bool = False
-    h_probe: float = 0.3
+    hunger_explore: bool = False  # (а1) голодные разведчики — на сидах настройки только вредило (см. tune_5c_log.md), по умолчанию выключено
+    h_probe: float = 0.1
     h_pow: float = 2.0
     h_dth: float = 0.1
-    #     ...и голодный подтверждённый вахтёр (своя сытость после смены < s_hungry) бросает пост с вероятностью h_leave — идёт искать заново
-    s_hungry: float = 0.15
+    # (а2) голодный подтверждённый вахтёр (своя сытость после смены < s_hungry) бросает пост с вероятностью h_leave и снова свободен
+    hunger_leave: bool = True
+    s_hungry: float = 0.2
     h_leave: float = 0.3
     # (б) метка «сытость» — прирост своей сытости за вылазку: S += g_k·max(0, s_после − s_при_уходе) + g_lvl·s_после
     gain_mark: bool = False
     g_k: float = 1.0
-    g_lvl: float = 0.0
-    g_who: str = "all"            # "all" — прирост метят все; "post" — только стоявшие в блоке (разведчик/вахтёр), бродяги метят уровень
+    g_lvl: float = 1.0
+    g_who: str = "post"            # "all" — прирост метят все; "post" — только стоявшие в блоке (разведчик/вахтёр), бродяги метят уровень
     # (в) «пустая» метка мягче: V += ext_V·множитель; "const" — 1, "sat" — своя сытость s, "hunger" — голод 1 − s
-    ext_mode: str = "const"
+    ext_mode: str = "hunger"
     # (г) основатель в одиночку: разведчик, простоявший T_solo тиков в блоке без запаха гарнизона, с вероятностью p_solo встаёт основателем
     #     сам (без кворума); проверка отдачи — та же, по своей сытости; «кворум пропал» касается только тех, у кого он был
     solo: bool = False
-    T_solo: int = 20
-    p_solo: float = 0.3
-    c_solo: float = 0.0           # ...только если пятно тянуло его хотя бы так сильно (контраст при выборе, своё ощущение)
+    T_solo: int = 40
+    p_solo: float = 0.1
+    c_solo: float = 0.3           # ...только если пятно тянуло его хотя бы так сильно (контраст при выборе, своё ощущение)
 
 # старый 5C (до исправлений 5C.2) — для сравнения и абляций
-OLD5C = dict(hunger_explore=False, gain_mark=False, ext_mode="const", ext_V=20.0, solo=False)
+OLD5C = dict(hunger_explore=False, hunger_leave=False, gain_mark=False, ext_mode="const", ext_V=20.0, solo=False)
+# все четыре исправления включены (значения «включённого» варианта — лучшие из опробованных на сидах настройки)
+ALL4 = dict(hunger_explore=True, hunger_leave=True, gain_mark=True, ext_mode="hunger", solo=True)
 
 def run(p: PC, seed: int, rec=None):
     rng = np.random.default_rng(seed)
@@ -326,7 +330,7 @@ def run(p: PC, seed: int, rec=None):
                 if not leave and p.check == "local":
                     if valid[i]:
                         if s_now < (1 - p.d_drop) * s_ref[i]: leave = True; ext = True; n_drop += 1
-                        elif p.hunger_explore and s_now < p.s_hungry and rng.random() < p.h_leave: leave = True; n_hleave += 1   # (а) голодный вахтёр уходит
+                        elif p.hunger_leave and s_now < p.s_hungry and rng.random() < p.h_leave: leave = True; n_hleave += 1   # (а) голодный вахтёр уходит
                         else: s_ref[i] = 0.7 * s_ref[i] + 0.3 * s_now
                     else:
                         if cc_ is None: cc_ = contrast()[0]
