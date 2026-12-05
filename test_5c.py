@@ -70,6 +70,9 @@ def test_defaults():
     p = PC()
     assert (p.k_mark, p.tau_g, p.K_s, p.pi_d, p.pi_a, p.q_enc, p.T_q5, p.theta, p.theta_v, p.check, p.quorum_mode, p.feeder_mode, p.sat_scent, p.forager_mark) == \
         (1, 15.0, 30.0, 0.05, 5.0, 1.7, 20, 0.03, 0.1, "local", "local", "hall", True, False)
+    # 5C.2: включены (а2) и (в); (а1), (б), (г) выключены
+    assert (p.hunger_explore, p.hunger_leave, p.s_hungry, p.h_leave, p.gain_mark, p.ext_mode, p.ext_V, p.solo, p.rng_burn) == \
+        (False, True, 0.2, 0.3, False, "hunger", 20.0, False, 0)
 
 if __name__ == "__main__":
     for f in (test_nest_phase_guard, test_defaults, test_run_invariants, test_old5c_bitexact, test_fixes_all_on, test_gain_mark_and_ext): f(); print("ok ", f.__name__)
