@@ -65,12 +65,41 @@ class PW(PM):
     hold_by_yield: bool = True    # пока принятая педаль окупается (прирост еды на вахтёра ≥ y_min), убеждение не снимается затуханием кворума
     reset_surprise: bool = True   # при сюрпризе (еда не идёт, хотя вахта стоит) обнулять счётчики контраста
     ext_A: float = 300.0          # угасание: сколько «экспозиции без еды» дописывается блоку после разочарования
+    # --- ЛЕСТНИЦА, ступень 1: hall=True — зал разведки вместо идеальных логов (только вместе с decision="contrast") ---
+    # Муравей больше не сдаёт кольцо визитов с точными тиками. Вернувшийся в гнездо НЕ-сборщик без сиропа метит в зале
+    # пятна последних k_hall разных блоков своей вылазки; пятно — по интегратору пути с шумом; метки испаряются (tau_h).
+    # Центральная таблица контраста сопоставляет созревшую еду (по тику подбора, как в v1) с ТЕКУЩИМ запахом пятен зала.
+    hall: bool = False
+    hall_scout: str = "sniff"     # из чего разведчик выбирает пятно: "sniff" — n_sniff пятен, вынюханных в зале с вероятностью ∝ силе запаха
+                                  # (замена «своей памяти пути» v1); "hall" — любое пятно с запахом ≥ h_min; "own" — только свои k_hall пятен
+    n_sniff: int = 40
+    h_min: float = 0.5
+    k_hall: int = 3               # сколько последних разных блоков вылазки метит муравей
+    tau_h: float = 10.0           # испарение меток зала, тиков (свежесть = сила запаха; точных тиков нет)
+    lf_a: int = 2                 # окно «еда ДО метки»: еда с тиком подбора от lf_b до lf_a тиков назад от текущего тика
+    lf_b: int = 20                # (метка кладётся по возвращении, т. е. после визита: еда от визита приходит раньше метки)
+    hall_unit: float = 5.0        # одна метка = столько единиц экспозиции (у v1 единица — тик визита; визит в блок ≈ 5 тиков)
+    pi_d: float = 0.05            # шум интегратора пути: длина вектора ×(1+N(0,pi_d)) на вылазку
+    pi_a: float = 5.0             # ...поворот N(0, pi_a°) на вылазку
+    pi_j: float = 0.5             # ...дрожание каждой записи ±N(0, pi_j) клетки
+    rng_burn: int = 0             # реплика «сдвиг генератора»: столько случайных чисел выбросить в начале (0 — бит-в-бит как раньше)
 
 class _NoSeries:
     """Заглушка в режиме 5A.2: любые хранимые по блокам временные ряды (отчёты, еда, оккупация) читать/писать нельзя."""
     accessed = False
     def _bad(self, *a, **k):
         _NoSeries.accessed = True; raise AssertionError("5A.2: решение обратилось к хранимым временным рядам")
+    __getitem__ = __setitem__ = __array__ = __iter__ = __len__ = _bad
+    def __getattr__(self, k): self._bad()
+
+# Ступень 1 «★»: зал разведки + общие параметры 5A.2, переподобранные под зал (сиды 1000–1015; см. tune_ladder1/)
+HALL1 = dict(hall=True, tau_c=800.0, a_min=40.0, lift_floor=0.05, beta=3.0)
+
+class _NoLogs:
+    """Заглушка в режиме ступени 1 (hall=True): кольца визитов муравьёв (идеальные логи) нет; любой доступ — ошибка."""
+    accessed = False
+    def _bad(self, *a, **k):
+        _NoLogs.accessed = True; raise AssertionError("ступень 1: гнездо обратилось к логам муравьёв")
     __getitem__ = __setitem__ = __array__ = __iter__ = __len__ = _bad
     def __getattr__(self, k): self._bad()
 
@@ -86,6 +115,7 @@ def _pl(r, c): return ((r + 2) // 5) * NB + (c + 2) // 5
 
 def run(p: PW, seed: int, rec=None):
     rng = np.random.default_rng(seed)
+    if p.rng_burn: rng.random(p.rng_burn)
     N, L = p.N, p.L; Pn = NB * NB
     nest = np.array([L // 2, L // 2]); nest_pl = place_of(*nest)
     zc = [[L // 2, L // 2 - p.zone_dist], [L // 2, L // 2 + p.zone_dist]]
@@ -102,10 +132,18 @@ def run(p: PW, seed: int, rec=None):
     kind = -np.ones(N, int); tpl = -np.ones(N, int)      # 1 вахта педали, 2 сбор, 3 проба
     PATH = p.sensor == "path"; CON = p.decision == "contrast"
     if CON: assert PATH, "5A.2 работает только на памяти пути"
+    HALL = CON and p.hall
+    if p.hall: assert CON, "ступень 1 (зал разведки) работает только с decision=contrast"
     TRACE = p.sensor in ("trace", "path")
     Hm = (p.path_mem or p.H) if PATH else p.H
     held_t = np.zeros(N, int); duty = np.zeros(N, int); pick_pl = -np.ones(N, int); pick_t = np.zeros(N, int)
     tr_pl = np.zeros((N, Hm), int); tr_t = -np.ones((N, Hm), int); tr_ok = np.zeros((N, Hm), bool); tr_out = np.zeros((N, Hm), bool); last_rep = np.zeros(N, int)
+    if HALL:   # ступень 1: идеальных логов нет физически; у муравья — только k_hall последних пятен (по шумному интегратору пути)
+        tr_pl = _NoLogs(); tr_t = _NoLogs(); tr_ok = _NoLogs(); tr_out = _NoLogs(); last_rep = _NoLogs()
+        rng_h = np.random.default_rng(seed + 2 * 10 ** 6)
+        m_sp = -np.ones((N, p.k_hall), int); m_n = np.zeros(N, int); last_blk = -np.ones(N, int)
+        pid = rng_h.normal(0, p.pi_d, N); pia = np.deg2rad(rng_h.normal(0, p.pi_a, N))
+        Hv = np.zeros(Pn); dh = np.exp(-1.0 / p.tau_h); g_f = 0.0; n_marks = 0; hall_maps = []
     Tfood = np.zeros((L, L)); syrup = 0.0
     pipe = np.zeros(p.T + p.delay + 2)
     nbins = p.T // p.bin + 2
@@ -200,7 +238,12 @@ def run(p: PW, seed: int, rec=None):
             else: food_bins[max(pt_, 0) // p.bin, pick_pl[i]] += 1
             reg[pick_pl[i]] += 1
             if pick_pl[i] == ystar: delivered_y += 1
-        if CON and len(arr):                          # 5A.2: отчёт сразу превращается в обновление счётчиков контраста; ряды не хранятся
+        if HALL and len(arr):                         # ступень 1: метка в зале разведки (не сборщик, без сиропа); лог не сдаётся
+            for i in arr:
+                if not carry[i] and kind[i] != 2 and m_n[i] > 0:
+                    np.add.at(Hv, m_sp[i, :m_n[i]], 1.0); n_marks += 1
+                if qflag[i] >= 0: Q[qflag[i]] += 1.0; qflag[i] = -1
+        elif CON and len(arr):                          # 5A.2: отчёт сразу превращается в обновление счётчиков контраста; ряды не хранятся
             T_ = tr_t[arr]; m = (T_ > last_rep[arr][:, None]) & tr_out[arr] & tr_ok[arr]
             Tev = np.clip(t - np.rint((t - T_) * (1 + eps_clk[:, None])).astype(int), 0, None)
             m &= (Tev + p.lag_b <= t - p.M_mat) & (Tev + p.lag_a > t - RING + 2)     # окно «еды после визита» уже созрело и лежит в кольце
@@ -230,14 +273,26 @@ def run(p: PW, seed: int, rec=None):
         if CON and len(fre) and A_all > 0:            # 5A.2: свободный муравей читает у входа таблицу контраста и, возможно, идёт проверять блок из своей памяти пути
             bel = pedal_est >= 0
             for i in fre:
-                age = t - tr_t[i]; okm = tr_ok[i] & tr_out[i] & (tr_t[i] >= 0) & (age <= Hm)
-                mem = np.unique(tr_pl[i][okm]); mem = mem[(mem != nest_pl) & (mem != ystar)]
+                if HALL:                            # ступень 1: память — зал (лога нет)
+                    if p.hall_scout == "own": mem = np.unique(m_sp[i, :m_n[i]])
+                    elif p.hall_scout == "hall": mem = np.flatnonzero(Hv >= p.h_min)
+                    else:                                   # "sniff": n_sniff пятен по запаху зала (∝ Hv) — как случайная память муравья
+                        hw_ = Hv.copy(); hw_[nest_pl] = 0.0
+                        if ystar >= 0: hw_[ystar] = 0.0
+                        mem = np.unique(rng_h.choice(Pn, p.n_sniff, p=hw_ / hw_.sum())) if hw_.sum() > 0 else np.zeros(0, int)
+                else:
+                    age = t - tr_t[i]; okm = tr_ok[i] & tr_out[i] & (tr_t[i] >= 0) & (age <= Hm)
+                    mem = np.unique(tr_pl[i][okm])
+                mem = mem[(mem != nest_pl) & (mem != ystar)]
                 if len(mem) == 0: continue
                 wgt = np.maximum(lift[mem] - p.lift_floor, 0.0)
                 if wgt.sum() <= 0: continue
                 pc = min(p.p_max, p.beta * (p.bias_belief if bel else 1.0) * wgt.max())
                 if rng.random() < pc:
                     b_ = int(rng.choice(mem, p=wgt / wgt.sum())); tpl[i] = b_; state[i] = 3; streak[i] = 0; n_mis += 1
+        if HALL and len(arr):                         # новая вылазка: пустая память, новый шум интегратора пути
+            m_sp[arr] = -1; m_n[arr] = 0; last_blk[arr] = -1
+            pid[arr] = rng_h.normal(0, p.pi_d, len(arr)); pia[arr] = np.deg2rad(rng_h.normal(0, p.pi_a, len(arr)))
         h = rng.normal(size=(len(arr), 2)); head[arr] = h / np.linalg.norm(h, axis=1)[:, None]
         en = np.where(state == 3)[0]
         if len(en):
@@ -261,12 +316,30 @@ def run(p: PW, seed: int, rec=None):
         if p.sensor == "camera":
             np.add.at(occ_acc, cpl[cnt_ok], 1)
             if (t + 1) % p.bin == 0: occ_bins[t // p.bin] = occ_acc / p.bin; occ_acc[:] = 0
+        elif HALL:                                    # своя память вылазки: при смене блока — пятно по шумному интегратору пути
+            out_ = (pos != nest).any(1)
+            chg = np.where(cnt_ok & out_ & (cpl != last_blk))[0]
+            if len(chg):
+                c_, s_ = np.cos(pia[chg]), np.sin(pia[chg]); v_ = (pos[chg] - nest).astype(float) * (1 + pid[chg])[:, None]
+                v_ = np.stack([c_ * v_[:, 0] - s_ * v_[:, 1], s_ * v_[:, 0] + c_ * v_[:, 1]], 1) + rng_h.normal(0, p.pi_j, (len(chg), 2))
+                rc_ = np.clip(np.rint(nest + v_).astype(int), 0, L - 1); sp_ = pl_map[rc_[:, 0], rc_[:, 1]]
+                for i, b_ in zip(chg, sp_):
+                    if b_ == nest_pl: continue
+                    row = [x for x in m_sp[i, :m_n[i]] if x != b_]; row = [int(b_)] + row; row = row[:p.k_hall]
+                    m_sp[i] = -1; m_sp[i, :len(row)] = row; m_n[i] = len(row)
+                last_blk[chg] = cpl[chg]
         else:
             k_ = t % Hm; tr_pl[:, k_] = cpl; tr_t[:, k_] = t; tr_ok[:, k_] = cnt_ok; tr_out[:, k_] = (pos != nest).any(1)
             if PATH and not CON: gate_out[t // p.bin] += tr_out[:, k_].sum()      # «ворота»: колония сама считает, сколько муравьёв снаружи
         reg *= regd
         if CON:
             Q *= dec_q; A_b *= dec_c; F_b *= dec_c; A_all *= dec_c; F_all *= dec_c
+            if HALL:                                  # таблица контраста читает ТЕКУЩИЙ запах зала и созревшую еду
+                g_f = float(fring[np.arange(t - p.lf_b, t - p.lf_a + 1) % RING].sum()) / (p.lf_b - p.lf_a + 1) if t > p.lf_b else 0.0
+                Hx = Hv * (p.hall_unit / p.tau_h); Hx[nest_pl] = 0.0
+                if ystar >= 0: Hx[ystar] = 0.0
+                A_b += Hx; F_b += Hx * g_f; sH = float(Hx.sum()); A_all += sH; F_all += sH * g_f
+                Hv *= dh
             ms = np.where((state == 4) & (kind == -1))[0]
             if len(ms):                               # кворум: муравьи в блоке чувствуют плотность соседей (число считаемых муравьёв в блоке)
                 nb_ = np.bincount(cpl[cnt_ok], minlength=Pn)
@@ -305,7 +378,9 @@ def run(p: PW, seed: int, rec=None):
                         paying = p.hold_by_yield and (t - ped_since_y >= p.y_age) and xq >= 4.0 and (yq - f_pre) / xq >= p.y_min
                         if not paying: pedal_est = -1
                 ev = np.where(have, lift, 0.0) * 0.0 + Q * 0.0; cur_map = (lift.copy(), have.copy(), 0.0)
-                if t % 200 == 0: maps.append((t, lift.copy(), 0.0, ystar, pedal_est, have.copy()))
+                if t % 200 == 0:
+                    maps.append((t, lift.copy(), 0.0, ystar, pedal_est, have.copy()))
+                    if HALL: hall_maps.append((t, Hv.copy()))
         elif t % 50 == 0 and t >= W_rep + p.K // 4 * p.bin:
             ystar_new = int(np.argmax(reg)) if reg.max() > 0.02 else -1
             if ystar_new != ystar:
@@ -461,4 +536,5 @@ def run(p: PW, seed: int, rec=None):
     out["maps"] = maps; out["zpl"] = zpl; out["sur_events"] = sur_events; out["nest_pl"] = nest_pl
     if CON: out["n_mis"] = n_mis; out["n_quor"] = n_quor
     elif PATH: out["cov"] = np.clip(rep_all / np.maximum(gate_out, 1), 0, 1)[:p.T // p.bin]   # для рисунка: доля отчитавшихся по блокам времени
+    if HALL: out["n_marks"] = n_marks; out["hall_maps"] = hall_maps
     return out
