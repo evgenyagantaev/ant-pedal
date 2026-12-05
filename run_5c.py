@@ -25,7 +25,12 @@ ABL2 = {"c52_no_a2": F5(hunger_leave=False), "c52_no_c": F5(ext_mode="const"), "
 SETS = {"fresh": {"cam_K60": dict(B, K=60), "p60": P1(), "c2": C(), "c5": F5(**OLD5C)},
         "abl": dict({"c5": F5(**OLD5C)}, **ABL),
         "fresh2": {"cam_K60": dict(B, K=60), "p60": P1(), "c2": C(), "c5": F5(**OLD5C), "c52": F5(), "c52all": F5(**ALL4)},
-        "abl2": dict({"c52": F5(), "c5": F5(**OLD5C)}, **ABL2)}
+        "abl2": dict({"c52": F5(), "c5": F5(**OLD5C)}, **ABL2),
+        # (б) поверх 5C.2 — лучшая строка абляций на сидах настройки; добавлена к проверке на свежих сидах до того, как смотрели свежие результаты
+        "fresh2x": {"c52b": F5(gain_mark=True)},
+        # пол шума: та же модель, другой поток случайностей (сожжено 1 или 2 случайных числа в начале), сиды настройки
+        "noise": {"c52": F5(), "c52_r1": F5(rng_burn=1), "c52_r2": F5(rng_burn=2), "c52_r3": F5(rng_burn=3),
+                  "c5": F5(**OLD5C), "c5_r1": F5(**OLD5C, rng_burn=1), "c5_r2": F5(**OLD5C, rng_burn=2), "c5_r3": F5(**OLD5C, rng_burn=3)}}
 KEYS = ["frac_pedal", "frac_feeder", "food", "n_A", "n_H", "n_P", "n_free", "pedal_est", "gar_est", "gar_n", "syrup_prod", "n_cand", "conf"]
 def job(a):
     name, kw, s = a; kw = dict(kw)

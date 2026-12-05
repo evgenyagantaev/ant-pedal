@@ -141,6 +141,7 @@ class PC(PW):
     T_solo: int = 40
     p_solo: float = 0.1
     c_solo: float = 0.3           # ...только если пятно тянуло его хотя бы так сильно (контраст при выборе, своё ощущение)
+    rng_burn: int = 0             # измерение шума: сжечь столько случайных чисел в начале (модель та же, другой поток случайностей)
 
 # старый 5C (до исправлений 5C.2) — для сравнения и абляций
 OLD5C = dict(hunger_explore=False, hunger_leave=False, gain_mark=False, ext_mode="const", ext_V=20.0, solo=False)
@@ -149,6 +150,7 @@ ALL4 = dict(hunger_explore=True, hunger_leave=True, gain_mark=True, ext_mode="hu
 
 def run(p: PC, seed: int, rec=None):
     rng = np.random.default_rng(seed)
+    if p.rng_burn: rng.random(p.rng_burn)
     N, L = p.N, p.L; Pn = NB * NB
     nest = np.array([L // 2, L // 2]); nest_pl = place_of(*nest)
     zc = [[L // 2, L // 2 - p.zone_dist], [L // 2, L // 2 + p.zone_dist]]
