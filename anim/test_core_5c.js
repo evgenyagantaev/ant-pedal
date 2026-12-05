@@ -6,7 +6,7 @@ let fail=0;const chk=(name,ok,info)=>{console.log((ok?'ok  ':'FAIL')+' '+name+(i
 const mean=a=>a.reduce((p,q)=>p+q,0)/a.length;
 // 1. параметры как в sim_5c.py (PC по умолчанию)
 const py=fs.readFileSync(__dirname+'/../sim_5c.py','utf8');
-const pyv=k=>{const m=py.match(new RegExp('^\\s+'+k+':\\s*\\w+\\s*=\\s*([^#\\n]+)','m'));if(!m)return undefined;const s=m[1].trim();return s==='True'?true:s==='False'?false:+s};
+const pyv=k=>{const m=py.match(new RegExp('^\\s+'+k+':\\s*\\w+\\s*=\\s*([^#\\n]+)','m'));if(!m)return undefined;const s=m[1].trim();return s==='True'?true:s==='False'?false:/^["'].*["']$/.test(s)?s.slice(1,-1):+s};
 const bad=Object.keys(P5).filter(k=>k!=='duty_jit'&&pyv(k)!==undefined&&pyv(k)!==P5[k]);
 chk('параметры 5C как в sim_5c.py',bad.length===0,bad.join(','));
 // 2. центральных органов нет: заглушки бросают ошибку

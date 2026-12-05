@@ -123,10 +123,14 @@ class PC(PW):
     h_probe: float = 0.3
     h_pow: float = 2.0
     h_dth: float = 0.1
+    #     ...и голодный подтверждённый вахтёр (своя сытость после смены < s_hungry) бросает пост с вероятностью h_leave — идёт искать заново
+    s_hungry: float = 0.15
+    h_leave: float = 0.3
     # (б) метка «сытость» — прирост своей сытости за вылазку: S += g_k·max(0, s_после − s_при_уходе) + g_lvl·s_после
     gain_mark: bool = False
     g_k: float = 1.0
     g_lvl: float = 0.0
+    g_who: str = "all"            # "all" — прирост метят все; "post" — только стоявшие в блоке (разведчик/вахтёр), бродяги метят уровень
     # (в) «пустая» метка мягче: V += ext_V·множитель; "const" — 1, "sat" — своя сытость s, "hunger" — голод 1 − s
     ext_mode: str = "const"
     # (г) основатель в одиночку: разведчик, простоявший T_solo тиков в блоке без запаха гарнизона, с вероятностью p_solo встаёт основателем
@@ -134,6 +138,7 @@ class PC(PW):
     solo: bool = False
     T_solo: int = 20
     p_solo: float = 0.3
+    c_solo: float = 0.0           # ...только если пятно тянуло его хотя бы так сильно (контраст при выборе, своё ощущение)
 
 # старый 5C (до исправлений 5C.2) — для сравнения и абляций
 OLD5C = dict(hunger_explore=False, gain_mark=False, ext_mode="const", ext_V=20.0, solo=False)
@@ -177,7 +182,7 @@ def run(p: PC, seed: int, rec=None):
     keys = ["frac_pedal", "frac_feeder", "food", "syrup_prod", "n_A", "n_H", "n_P", "n_free", "pedal_est", "hall_est", "gar_n", "conf", "dith_amp",
             "n_h_target", "qema", "n_cand", "sur_flag", "G"]
     out = {k: np.zeros(p.T) for k in keys}
-    solo_tried = np.zeros(N, bool); had_q = np.zeros(N, bool); n_hmis = 0; n_solo = 0
+    solo_tried = np.zeros(N, bool); c_pick = np.zeros(N); had_q = np.zeros(N, bool); n_hmis = 0; n_solo = 0; n_hleave = 0
     hist = []; ev_log = []; n_att = 0; n_tand = 0; wait_until = np.zeros(N, int); n_mis = 0; n_quor = 0; n_valid = 0; n_fail = 0; n_drop = 0
 
     def est_spot(idx, vec):
@@ -293,7 +298,7 @@ def run(p: PC, seed: int, rec=None):
         def smark(i):
             """сколько запаха «сытость» кладёт метящий: уровень своей сытости или (б) её прирост за вылазку"""
             if not p.sat_scent: return 0.0
-            if p.gain_mark: return p.g_k * max(0.0, s_now - sat_dep[i]) + p.g_lvl * s_now
+            if p.gain_mark and (p.g_who == "all" or kind[i] in (1, 3)): return p.g_k * max(0.0, s_now - sat_dep[i]) + p.g_lvl * s_now
             return s_now
         rnd_order = rng.permutation(arr); cc_ = None
         wx = np.where((state == 5) & (wait_until <= t))[0]
@@ -321,6 +326,7 @@ def run(p: PC, seed: int, rec=None):
                 if not leave and p.check == "local":
                     if valid[i]:
                         if s_now < (1 - p.d_drop) * s_ref[i]: leave = True; ext = True; n_drop += 1
+                        elif p.hunger_explore and s_now < p.s_hungry and rng.random() < p.h_leave: leave = True; n_hleave += 1   # (а) голодный вахтёр уходит
                         else: s_ref[i] = 0.7 * s_ref[i] + 0.3 * s_now
                     else:
                         if cc_ is None: cc_ = contrast()[0]
@@ -357,13 +363,13 @@ def run(p: PC, seed: int, rec=None):
             if wgt.sum() > 0:
                 pt = min(p.p_max5, p.beta5 * wgt.max())
                 if rng.random() < pt:
-                    wq = wgt ** p.sel_pow; kind[i] = 3; send(i, int(rng.choice(Pn, p=wq / wq.sum()))); n_mis += 1; continue
+                    wq = wgt ** p.sel_pow; kind[i] = 3; sp_ = int(rng.choice(Pn, p=wq / wq.sum())); c_pick[i] = c_[sp_]; send(i, sp_); n_mis += 1; continue
             if p.hunger_explore and cand.any():     # (а) голод: своя сытость низкая — идёт проверять и слабые пятна
                 hg = 1.0 - sat[i]
                 if rng.random() < p.h_probe * hg ** p.h_pow:
                     wh = np.where(cand, np.maximum(c_ - p.theta + p.h_dth * hg, 0.0), 0.0) ** p.sel_pow
                     if wh.sum() <= 0: wh = cand.astype(float)
-                    kind[i] = 3; send(i, int(rng.choice(Pn, p=wh / wh.sum()))); n_mis += 1; n_hmis += 1
+                    kind[i] = 3; sp_ = int(rng.choice(Pn, p=wh / wh.sum())); c_pick[i] = c_[sp_]; send(i, sp_); n_mis += 1; n_hmis += 1
         if len(arr):
             h = rng.normal(size=(len(arr), 2)); head[arr] = h / np.linalg.norm(h, axis=1)[:, None]
         # ---------- прибытие на место задания
@@ -396,7 +402,7 @@ def run(p: PC, seed: int, rec=None):
                     s_rec[i] = sat_dep[i]; s_ref[i] = sat_dep[i]; career0[i] = t; low[i] = 0; quit_[i] = False; had_q[i] = True
                 elif kind[i] == 3 and p.solo and not solo_tried[i] and t - held_t[i] >= p.T_solo:    # (г) основатель в одиночку
                     solo_tried[i] = True
-                    if GS[b] < p.gs_thr and b == tpl[i] and rng.random() < p.p_solo:
+                    if GS[b] < p.gs_thr and b == tpl[i] and c_pick[i] >= p.c_solo and rng.random() < p.p_solo:
                         kind[i] = 1; held_t[i] = t; duty[i] = p.T_duty + rng.integers(0, p.duty_jit); n_solo += 1
                         founder[i] = True; valid[i] = p.check != "local"
                         s_rec[i] = sat_dep[i]; s_ref[i] = sat_dep[i]; career0[i] = t; low[i] = 0; quit_[i] = False; had_q[i] = False
@@ -443,5 +449,5 @@ def run(p: PC, seed: int, rec=None):
             rec(t, dict(pos=pos.copy(), state=state.copy(), kind=kind.copy(), carry=carry.copy(), pedal=pedal, V=V.copy(), S=S.copy(), F=F.copy(), GS=GS.copy(), G=G))
     out["zpl"] = zpl; out["nest_pl"] = nest_pl; out["sur_events"] = []; out["maps"] = hist
     out["ev_log"] = ev_log; out["n_mis"] = n_mis; out["n_quor"] = n_quor; out["n_valid"] = n_valid; out["n_fail"] = n_fail; out["n_drop"] = n_drop; out["n_att"] = n_att; out["n_tand"] = n_tand
-    out["n_hmis"] = n_hmis; out["n_solo"] = n_solo
+    out["n_hmis"] = n_hmis; out["n_solo"] = n_solo; out["n_hleave"] = n_hleave
     return out

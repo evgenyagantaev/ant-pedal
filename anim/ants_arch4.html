@@ -513,7 +513,10 @@ class Colony{
 // Нет камеры, реестра еды, диспетчера, центрального убеждения, центральной проверки отдачи, детектора сюрприза, отчётов и логов.
 const P5={tau_g:15,K_s:30,pi_d:0.05,pi_a:5,pi_j:0.5,k_mark:1,tau_h:400,v0:5,v_min:3,r_floor:0.05,theta:0.03,beta5:5,p_max5:0.5,T_dwell:30,lat:true,sel_pow:3,
  excl_feeder:true,excl_nb:true,tau_F:100,F_thr:1,k_F:0.01,pc_max:0.6,p_quit:0.5,T_search:8,tau_e:10,q_enc:1.7,T_q5:20,q_off:0.3,T_off:60,
- d_up:0.15,d_abs:0.05,d_drop:0.3,y_fail:150,q_fcrowd:3.5,gs_dep:1,tau_gs:100,gs_thr:5,ext_V:20,theta_v:0.1,p_tand:0.5,W_tand:20,q_crowd:6,tand_c:true,p_att:0.05,q_bel:5,duty_jit:50};
+ d_up:0.15,d_abs:0.05,d_drop:0.3,y_fail:150,q_fcrowd:3.5,gs_dep:1,tau_gs:100,gs_thr:5,ext_V:20,theta_v:0.1,p_tand:0.5,W_tand:20,q_crowd:6,tand_c:true,p_att:0.05,q_bel:5,duty_jit:50,
+ // 5C.2: четыре исправления, каждое — свой флаг: (а) голод гонит на разведку, (б) метка — прирост своей сытости, (в) мягкая «пустая» метка, (г) основатель-одиночка
+ hunger_explore:false,h_probe:0.3,h_pow:2,h_dth:0.1,s_hungry:0.15,h_leave:0.3,gain_mark:false,g_k:1,g_lvl:0,g_who:'all',ext_mode:'const',solo:false,T_solo:20,p_solo:0.3,c_solo:0};
+const P5_OLD={hunger_explore:false,gain_mark:false,ext_mode:'const',ext_V:20,solo:false};   // старый 5C (до 5C.2)
 const NoLogsLog={nestHits:0,colMarks:0};
 class Colony5C extends Colony{
  constructor(seed,opts){
@@ -530,7 +533,7 @@ class Colony5C extends Colony{
   this.V=new Float64Array(NP);this.S=new Float64Array(NP);this.F=new Float64Array(NP);this.GS=new Float64Array(NP);this.G=0;this.sNest=0;
   this.dh=Math.exp(-1/P5.tau_h);this.dF=Math.exp(-1/P5.tau_F);this.dgs=Math.exp(-1/P5.tau_gs);this.dG=Math.exp(-1/P5.tau_g);
   this.cc=new Float64Array(NP);this.cand=new Uint8Array(NP);this.best=this.cc;this.tested=this.cand;this.thr=0.3;
-  this.nMis=0;this.nQuor=0;this.nValid=0;this.nFail=0;this.nDrop=0;this.nTand=0;this.ystar=-1;this.pedalEst=-1;this.conf=0;this.nh=0;
+  this.nMis=0;this.nQuor=0;this.nValid=0;this.nFail=0;this.nDrop=0;this.nTand=0;this.nHmis=0;this.nSolo=0;this.nHleave=0;this.soloTried=new Uint8Array(n);this.cPick=new Float64Array(n);this.hadQ=new Uint8Array(n);this.ystar=-1;this.pedalEst=-1;this.conf=0;this.nh=0;
  }
  // память вылазки: только своя; в фазе гнезда любое обращение — ошибка
  memChk(){if(this.nestPhase){NoLogsLog.nestHits++;throw new Error('5C: гнездо читает память вылазки муравья (лог)')}}
@@ -558,7 +561,8 @@ class Colony5C extends Colony{
     for(let dr=-1;dr<=1;dr++)for(let dc=-1;dc<=1;dc++){if(!P5.excl_nb&&(dr||dc))continue;const r2=pr+dr,q2=pc+dc;if(r2>=0&&r2<NB&&q2>=0&&q2<NB)ex[r2*NB+q2]=1}}
    for(let p=0;p<NP;p++)if(ex[p]){cand[p]=0;c[p]=0}}
   return [c,cand]}
- mark(i,s){for(const sp of this.memOwn(i)){this.V[sp]+=1;this.S[sp]+=s;if(this.kind[i]===2)NoLogsLog.colMarks++}}
+ smark(i,sNow){return P5.gain_mark&&(P5.g_who==='all'||this.kind[i]===1||this.kind[i]===3)?P5.g_k*Math.max(0,sNow-this.satDep[i])+P5.g_lvl*sNow:sNow} // (б) прирост своей сытости за вылазку или её уровень
+ mark(i,sNow){const s=this.smark(i,sNow);for(const sp of this.memOwn(i)){this.V[sp]+=1;this.S[sp]+=s;if(this.kind[i]===2)NoLogsLog.colMarks++}}
  step(){
   this.rPrev.set(this.r);this.cPrev.set(this.c);
   const t=this.t,n=N,st=this.state,carry=this.carry,kind=this.kind,tpl=this.tpl,r=this.r,c=this.c,o=this.opts,zm=this.zoneMap;
@@ -612,28 +616,34 @@ class Colony5C extends Colony{
    if(kind[i]===1){
     const b=tpl[i];let leave=!!this.quit[i],ext=false;
     if(!leave){
-     if(this.valid[i]){if(sNow<(1-P5.d_drop)*this.sRef[i]){leave=true;ext=true;this.nDrop++}else this.sRef[i]=0.7*this.sRef[i]+0.3*sNow}
+     if(this.valid[i]){if(sNow<(1-P5.d_drop)*this.sRef[i]){leave=true;ext=true;this.nDrop++}else if(P5.hunger_explore&&sNow<P5.s_hungry&&this.rnd()<P5.h_leave){leave=true;this.nHleave++}else this.sRef[i]=0.7*this.sRef[i]+0.3*sNow}
      else{if(sNow>=this.sRec[i]*(1+P5.d_up)+P5.d_abs&&C()[b]>=P5.theta_v){this.valid[i]=1;this.sRef[i]=sNow;this.nValid++}
       else if(t-this.career0[i]>=P5.y_fail){leave=true;ext=true;this.nFail++}}}
     if(!leave&&this.valid[i]&&this.rnd()<P5.p_att)leave=true;
-    if(leave){if(ext&&b>=0)this.V[b]+=P5.ext_V;kind[i]=-1;tpl[i]=-1;this.valid[i]=0;this.founder[i]=0;this.quit[i]=0}
+    if(leave){if(ext&&b>=0)this.V[b]+=P5.ext_V*(P5.ext_mode==='sat'?sNow:P5.ext_mode==='hunger'?1-sNow:1);kind[i]=-1;tpl[i]=-1;this.valid[i]=0;this.founder[i]=0;this.quit[i]=0;this.hadQ[i]=0}
     else if(this.valid[i]&&this.encSh[i]<P5.q_crowd&&(!P5.tand_c||C()[b]>=P5.theta_v)&&this.rnd()<P5.p_tand*(1-sNow)){st[i]=5;this.waitUntil[i]=t+P5.W_tand;this.depart(i);continue}
     else{this.send(i,b);this.depart(i);continue}
    }else if(kind[i]===3){kind[i]=-1;tpl[i]=-1}
    st[i]=0;tpl[i]=-1;this.depart(i);
    let rec=-1;for(let j=0;j<n;j++)if(st[j]===5){rec=j;break}
-   if(rec>=0){const b=tpl[rec];kind[i]=1;this.valid[i]=1;this.founder[i]=0;this.sRec[i]=sNow;this.sRef[i]=sNow;this.career0[i]=t;this.quit[i]=0;this.send(i,b);this.send(rec,b);this.nTand++;continue}
+   if(rec>=0){const b=tpl[rec];kind[i]=1;this.valid[i]=1;this.founder[i]=0;this.sRec[i]=sNow;this.sRef[i]=sNow;this.career0[i]=t;this.quit[i]=0;this.hadQ[i]=0;this.send(i,b);this.send(rec,b);this.nTand++;continue}
    let fm=0;for(let p=0;p<NP;p++)fm=Math.max(fm,this.F[p]);
    if(fm>=P5.F_thr&&this.rnd()<Math.min(P5.pc_max,P5.k_F*fm)){let s=0;for(let p=0;p<NP;p++)if(this.F[p]>=P5.F_thr)s+=this.F[p];let u=this.rnd()*s,pick=0;
     for(let p=0;p<NP;p++){if(this.F[p]<P5.F_thr)continue;u-=this.F[p];pick=p;if(u<=0)break}kind[i]=2;this.send(i,pick);continue}
-   const cc=this.contrast()[0];let mx=0,s=0;const wq=new Float64Array(NP);for(let p=0;p<NP;p++){const w=Math.max(cc[p]-P5.theta,0);if(w>mx)mx=w;wq[p]=Math.pow(w,P5.sel_pow);s+=wq[p]}
-   if(mx>0&&this.rnd()<Math.min(P5.p_max5,P5.beta5*mx)){let u=this.rnd()*s,pick=0;for(let p=0;p<NP;p++){if(wq[p]<=0)continue;u-=wq[p];pick=p;if(u<=0)break}kind[i]=3;this.send(i,pick);this.nMis++}
+   const [cc,cd]=this.contrast();let mx=0,s=0;const wq=new Float64Array(NP);for(let p=0;p<NP;p++){const w=Math.max(cc[p]-P5.theta,0);if(w>mx)mx=w;wq[p]=Math.pow(w,P5.sel_pow);s+=wq[p]}
+   if(mx>0&&this.rnd()<Math.min(P5.p_max5,P5.beta5*mx)){let u=this.rnd()*s,pick=0;for(let p=0;p<NP;p++){if(wq[p]<=0)continue;u-=wq[p];pick=p;if(u<=0)break}kind[i]=3;this.cPick[i]=cc[pick];this.send(i,pick);this.nMis++;continue}
+   let anyC=false;for(let p=0;p<NP;p++)if(cd[p]){anyC=true;break}
+   if(P5.hunger_explore&&anyC){const hg=1-this.sat[i]; // (а) голод: своя сытость низкая — идёт проверять и слабые пятна
+    if(this.rnd()<P5.h_probe*Math.pow(hg,P5.h_pow)){let sh=0;const wh=new Float64Array(NP);
+     for(let p=0;p<NP;p++){wh[p]=cd[p]?Math.pow(Math.max(cc[p]-P5.theta+P5.h_dth*hg,0),P5.sel_pow):0;sh+=wh[p]}
+     if(sh<=0){for(let p=0;p<NP;p++){wh[p]=cd[p]?1:0;sh+=wh[p]}}
+     let u=this.rnd()*sh,pick=0;for(let p=0;p<NP;p++){if(wh[p]<=0)continue;u-=wh[p];pick=p;if(u<=0)break}kind[i]=3;this.cPick[i]=cc[pick];this.send(i,pick);this.nMis++;this.nHmis++}}
   }
   for(const i of arr)if(st[i]!==5)this.randHead(i);
   for(let i=0;i<n;i++)if(st[i]===5){r[i]=this.nest[0];c[i]=this.nest[1]}
   // прибытие на место задания
   for(let i=0;i<n;i++)if(st[i]===3&&placeOf(r[i],c[i])===tpl[i]){st[i]=4;this.heldT[i]=t;
-   if(kind[i]===3){this.duty[i]=P5.T_dwell+this.randInt(0,40);this.enc[i]=0;this.streak[i]=0}else if(kind[i]===1){this.duty[i]=P.T_duty+this.randInt(0,P5.duty_jit);this.low[i]=0}}
+   if(kind[i]===3){this.duty[i]=P5.T_dwell+this.randInt(0,40);this.enc[i]=0;this.streak[i]=0;this.soloTried[i]=0}else if(kind[i]===1){this.duty[i]=P.T_duty+this.randInt(0,P5.duty_jit);this.low[i]=0}}
   // касания и кворум (только с патрулирующими сородичами рядом, в том же блоке)
   const pat=[];for(let i=0;i<n;i++)if(st[i]===4&&(kind[i]===1||kind[i]===3))pat.push(i);
   const de=1/P5.tau_e;
@@ -642,9 +652,13 @@ class Colony5C extends Colony{
   for(const i of pat){const b=placeOf(r[i],c[i]);
    if(kind[i]===3&&this.streak[i]>=P5.T_q5&&this.enc[i]<(this.GS[b]>=P5.gs_thr?P5.q_crowd:P5.q_fcrowd)){
     kind[i]=1;tpl[i]=b;this.heldT[i]=t;this.duty[i]=P.T_duty+this.randInt(0,P5.duty_jit);this.nQuor++;
-    this.founder[i]=this.GS[b]<P5.gs_thr?1:0;this.valid[i]=this.founder[i]?0:1;this.sRec[i]=this.satDep[i];this.sRef[i]=this.satDep[i];this.career0[i]=t;this.low[i]=0;this.quit[i]=0}
+    this.founder[i]=this.GS[b]<P5.gs_thr?1:0;this.valid[i]=this.founder[i]?0:1;this.sRec[i]=this.satDep[i];this.sRef[i]=this.satDep[i];this.career0[i]=t;this.low[i]=0;this.quit[i]=0;this.hadQ[i]=1}
+   else if(kind[i]===3&&P5.solo&&!this.soloTried[i]&&t-this.heldT[i]>=P5.T_solo){this.soloTried[i]=1; // (г) основатель в одиночку
+    if(this.GS[b]<P5.gs_thr&&b===tpl[i]&&this.cPick[i]>=P5.c_solo&&this.rnd()<P5.p_solo){kind[i]=1;this.heldT[i]=t;this.duty[i]=P.T_duty+this.randInt(0,P5.duty_jit);this.nSolo++;
+     this.founder[i]=1;this.valid[i]=0;this.sRec[i]=this.satDep[i];this.sRef[i]=this.satDep[i];this.career0[i]=t;this.low[i]=0;this.quit[i]=0;this.hadQ[i]=0}}
    else if(kind[i]===1){if(!this.valid[i]&&this.GS[b]>=P5.gs_thr){this.valid[i]=1;this.sRef[i]=Math.max(this.sRef[i],this.satDep[i])}
-    this.low[i]=this.enc[i]<P5.q_off?this.low[i]+1:0;if(this.low[i]>=P5.T_off){this.quit[i]=1;st[i]=1}}}
+    if(this.enc[i]>=P5.q_enc)this.hadQ[i]=1;
+    if(P5.solo&&!this.hadQ[i])this.low[i]=0;else this.low[i]=this.enc[i]<P5.q_off?this.low[i]+1:0;if(this.low[i]>=P5.T_off){this.quit[i]=1;st[i]=1}}}
   for(const i of pat)if(kind[i]===1&&this.valid[i]&&st[i]===4)this.GS[placeOf(r[i],c[i])]+=P5.gs_dep;
   // феромон тропы (как в АРХ 4)
   for(let i=0;i<n;i++)if(st[i]===1&&carry[i])T[r[i]*L+c[i]]+=P.q_food;
@@ -664,7 +678,7 @@ class Colony5C extends Colony{
   this.t++;
  }
 }
-if(typeof module!=='undefined')module.exports={Colony,P,Colony5C,P5,NoLogsLog,NoCameraLog};
+if(typeof module!=='undefined')module.exports={Colony,P,Colony5C,P5,P5_OLD,NoLogsLog,NoCameraLog};
 </script>
 
 <script id="ui">
