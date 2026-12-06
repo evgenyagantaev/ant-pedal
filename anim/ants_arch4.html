@@ -664,7 +664,15 @@ class Colony5C extends Colony{
   this.t++;
  }
 }
-if(typeof module!=='undefined')module.exports={Colony,P,Colony5C,P5,NoLogsLog,NoCameraLog};
+// отпечаток состояния колонии (все числа и числовые массивы, кроме opts): для проверки, что планирование шагов не меняет результат
+function stateHash(c){
+ let h=2166136261>>>0;const f64=new Float64Array(1),u32=new Uint32Array(f64.buffer);
+ const mixn=x=>{f64[0]=+x;h=Math.imul(h^u32[0],16777619)>>>0;h=Math.imul(h^u32[1],16777619)>>>0};
+ const mix=v=>{if(typeof v==='number')mixn(v);else if(typeof v==='boolean')mixn(v?1:0);else if(ArrayBuffer.isView(v)){for(let i=0;i<v.length;i++)mixn(v[i])}else if(Array.isArray(v)){mixn(v.length);for(const x of v)mix(x)}};
+ for(const k of Object.keys(c).sort()){if(k==='opts')continue;mixn(k.length);mix(c[k])}
+ return h.toString(16).padStart(8,'0');
+}
+if(typeof module!=='undefined')module.exports={Colony,P,Colony5C,P5,NoLogsLog,NoCameraLog,stateHash};
 </script>
 
 <script id="ui">
@@ -918,11 +926,30 @@ function setSpeed(s,updateSlider){
  if(updateSlider!==false)$('speed').value=Math.round(speedToSlider(speed));
  $('bSlow').style.outline=speed<=0.2?'2px solid #1f9d55':'';
 }
-function frame(){
- if(playing&&!drag){
-  tickAccum+=speed;
-  while(tickAccum>=1){col.step();tickAccum-=1}
+// Шаги симуляции отделены от отрисовки: шаги идут по часам (скорость × 60 «кадров»/с), а не по кадрам отрисовки.
+// pump() вызывается и из requestAnimationFrame, и из таймера — поэтому симуляция идёт, даже когда окно скрыто/свёрнуто
+// (в приложении для рабочего стола фоновое троттлирование отключено). Логика шага не менялась: результат по тикам тот же.
+const FPS_NOMINAL=60,MAX_GAP_MS=1000;
+let lastPump=performance.now(),haltAt=-1;
+const selfcheck=/[?&]selfcheck\b/.test(location.search)?{every:250,hashes:{},ticks:0}:null;
+function stepOnce(){
+ col.step();
+ if(selfcheck){selfcheck.ticks++;if(col.t%selfcheck.every===0)selfcheck.hashes[col.t]=stateHash(col)}
+}
+function pump(budgetMs){
+ const now=performance.now();let dt=now-lastPump;lastPump=now;
+ if(!(dt>0))return;
+ if(dt>MAX_GAP_MS)dt=MAX_GAP_MS; // после сна системы/заморозки процесса не «догоняем» часами
+ if(!playing||drag)return;
+ tickAccum+=speed*FPS_NOMINAL*dt/1000;
+ while(tickAccum>=1){
+  if(haltAt>=0&&col.t>=haltAt){playing=false;$('bPlay').textContent='▶ Играть';tickAccum=0;break}
+  stepOnce();tickAccum-=1;
+  if(performance.now()-now>budgetMs){tickAccum-=Math.floor(tickAccum);break} // не успеваем — лишние шаги отбрасываем, как раньше при медленном кадре
  }
+}
+function frame(){
+ pump(14);
  interp=speed>=1?1:tickAccum;
  handleEvents();drawMap();drawHeat();drawHalls();drawChart();updateInfo();requestAnimationFrame(frame);
 }
@@ -996,7 +1023,7 @@ $('cReg').onchange=e=>{regOn=e.target.checked;col.opts.reg4c=regOn;say(regOn?'Р
 $('c5C').onchange=e=>{c5=e.target.checked;playing=false;$('bPlay').textContent='▶ Играть';newColony();say(c5?'5C: муравьи ничего не сообщают. Знание — только запахи в двух залах гнезда. Симуляция начата заново':'5C выключен: прежний режим. Симуляция начата заново',260)};
 $('cDead').onchange=e=>{pedalDead=e.target.checked;col.opts.pedalDead=pedalDead;say(pedalDead?'Педаль сломана: сироп больше не капает. Заметит ли колония?':'Педаль снова работает',200)};
 
-window._antUI={get col(){return col},setSpeed,formatSpeed,sliderToSpeed,speedToSlider,beginDrag,onDragMove,endDrag,newColony,get speed(){return speed},get interp(){return interp},describePlace};
+window._antUI={get col(){return col},pump,stateHash:()=>stateHash(col),get selfcheck(){return selfcheck},get playing(){return playing},get tick(){return col.t},setSpeed,formatSpeed,sliderToSpeed,speedToSlider,beginDrag,onDragMove,endDrag,newColony,get speed(){return speed},get interp(){return interp},describePlace};
 
 // самотест: ?selftest — прогнать 8000 тиков с реверсалом на 4000 без отрисовки и вывести итог
 if(location.search.indexOf('selftest')>=0){
@@ -1141,7 +1168,12 @@ if(location.search.indexOf('fastshot')>=0){
  drawMap();drawHeat();drawHalls();drawChart();updateInfo();
  return;
 }
-setSpeed(1/16);newColony();requestAnimationFrame(frame);
+// параметры запуска (для приложения и автопроверок): ?seed=N&speed=S&autoplay&haltAt=T&selfcheck
+{const q=new URLSearchParams(location.search),sd=q.get('seed');
+ setSpeed(q.has('speed')?+q.get('speed'):1/16);newColony(sd!=null&&sd!==''?+sd:undefined);
+ if(q.has('haltAt'))haltAt=+q.get('haltAt');
+ if(q.has('autoplay')){playing=true;$('bPlay').textContent='⏸ Пауза'}
+ lastPump=performance.now();setInterval(()=>pump(30),5);requestAnimationFrame(frame)}
 })();
 </script>
 </body></html>
