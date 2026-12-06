@@ -18,6 +18,41 @@
 
 Видео `anim/ants_arch4.mp4` и превью-GIF сняты ещё в старом мире (с остановками и пробами) и пока не обновлялись.
 
+## Десктопное приложение (папка `desktop/`)
+
+Та же симуляция в виде отдельного приложения, которое не зависит от браузера: вкладку никто не выгрузит, и модель не встаёт, когда окно свёрнуто или закрыто другими окнами. Это оболочка Electron вокруг того же файла `anim/ants_arch4.html` — копии кода модели нет, страница на GitHub Pages и приложение всегда одинаковы.
+
+Что для этого сделано:
+
+- В `anim/ants_arch4.html` шаги симуляции отделены от отрисовки. Шаги идут по часам (скорость × 60 тиков/с, как «кадров» в подписи скорости), их запускают и `requestAnimationFrame`, и таймер, а отрисовка идёт только из `requestAnimationFrame`. Логика самого шага не менялась: результаты по тикам совпадают бит в бит (проверено отпечатком состояния и эталоном в node).
+- Окно приложения создаётся с `backgroundThrottling: false`, у Chromium отключены троттлинг таймеров и «backgrounding» перекрытых окон, а процессу запрещено засыпать (`powerSaveBlocker('prevent-app-suspension')`). Экран при этом гаснуть может.
+- Новые параметры адресной строки (работают и в браузере): `?seed=1234&speed=2&autoplay&haltAt=6000&selfcheck`.
+
+Запуск из исходников (нужны Node.js 20+ и npm):
+
+```bash
+cd desktop
+npm install
+npm start
+```
+
+Две версии ставятся рядом и не мешают друг другу (разные имена, ярлыки, каталоги настроек). Чем они отличаются, задано только в `desktop/channel.json`, остальной код `desktop/` в ветках одинаковый:
+
+| ветка | в меню | файл | исполняемый файл / ярлык |
+|---|---|---|---|
+| `main` | Ant Pedal | `AntPedal-main-0.1.0.AppImage` | `ant-pedal` |
+| `develop` | Ant Pedal (develop) | `AntPedal-develop-0.1.0.AppImage` | `ant-pedal-develop` |
+
+Готовая сборка для Linux x86_64 (`npm run dist:appimage` или `npm run dist` вместе с .deb; результат в `desktop/release/`, в git не лежит):
+
+```bash
+chmod +x AntPedal-main-0.1.0.AppImage
+./AntPedal-main-0.1.0.AppImage        # если пишет про FUSE: sudo apt install libfuse2  или  --appimage-extract-and-run
+desktop/install-launcher.sh AntPedal-main-0.1.0.AppImage   # ярлык в меню; имена берутся из desktop/channel.json этой ветки
+```
+
+Проверка, что в фоне всё работает корректно: `npm run selftest` (из `desktop/`; нужны `xvfb` и `xfwm4`). Скрипт запускает приложение, сворачивает/скрывает окно на 60 с, сравнивает скорость тиков и отпечатки состояния с эталоном из чистого node. Результаты — в [`desktop/selftest/RESULTS.md`](desktop/selftest/RESULTS.md).
+
 ## Как запустить код
 
 ### Тесты ядра HTML-симуляции (Node.js)

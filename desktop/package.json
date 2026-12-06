@@ -1,0 +1,22 @@
+{
+  "name": "ant-pedal-desktop",
+  "productName": "Ant Pedal",
+  "version": "0.1.0",
+  "description": "Муравейник-машина: десктопное приложение, моделирование идёт и в фоне",
+  "author": "Evgeny Agantaev <evgeny@i-brain.tech>",
+  "homepage": "https://github.com/evgenyagantaev/ant-pedal",
+  "license": "MIT",
+  "main": "main.js",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "selftest": "node selftest/run_all.js",
+    "dist": "electron-builder --config electron-builder.config.js --linux AppImage deb --x64",
+    "dist:win": "electron-builder --config electron-builder.config.js --win portable --x64",
+    "dist:appimage": "electron-builder --config electron-builder.config.js --linux AppImage --x64"
+  },
+  "devDependencies": {
+    "electron": "^45.6.1",
+    "electron-builder": "^26.0.0"
+  }
+}
