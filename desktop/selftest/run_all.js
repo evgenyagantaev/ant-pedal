@@ -13,8 +13,8 @@ const ROOT = path.join(__dirname, '..');
 const OUT = path.join(__dirname, 'out'); fs.mkdirSync(OUT, { recursive: true });
 const HIDDEN_FOR = +(process.env.HIDDEN_FOR || 60), SPEED = +(process.env.SPEED || 2), SEED = +(process.env.SEED || 1000);
 const DISPLAY = ':97';
-// исходная страница (до отделения шагов от отрисовки) — коммит 4a9f29e; берём из git
-const OLD_BASE = '4a9f29e';
+// исходная страница (до отделения шагов от отрисовки) — коммит из channel.json (selftestBaseline); берём из git
+const OLD_BASE = process.env.OLD_BASE || require('../channel.json').selftestBaseline;
 let OLD_HTML = process.env.OLD_HTML || null;
 if (!OLD_HTML) {
   try {
@@ -63,7 +63,7 @@ const rate = (a, b) => (b.t - a.t) / (b.at - a.at);
 
   const lines = [];
   lines.push(`Сид ${SEED}, скорость ${SPEED} тик/кадр (= ${SPEED * 60} тиков/с), в фоне ${HIDDEN_FOR} с. Electron ${results[0][1].electron}, Chromium ${results[0][1].chrome}.`, '');
-  lines.push('| сценарий | тиков/с до | тиков/с в фоне | тиков/с после | кадров rAF в фоне | тиков всего | отпечатки == эталон (чистый node) | == исходное ядро (develop) |');
+  lines.push('| сценарий | тиков/с до | тиков/с в фоне | тиков/с после | кадров rAF в фоне | тиков всего | отпечатки == эталон (чистый node) | == исходное ядро (' + OLD_BASE + ') |');
   lines.push('|---|---|---|---|---|---|---|---|');
   let allOk = true;
   for (const [name, d] of results) {

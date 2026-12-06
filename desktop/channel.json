@@ -1,0 +1,11 @@
+{
+  "channel": "develop",
+  "productName": "Ant Pedal (develop)",
+  "launcherName": "Ant Pedal (develop)",
+  "appId": "tech.ibrain.antpedal.develop",
+  "executableName": "ant-pedal-develop",
+  "wmClass": "ant-pedal-develop",
+  "userDataDir": "ant-pedal-develop",
+  "artifactPrefix": "AntPedal-develop",
+  "selftestBaseline": "4a9f29e"
+}

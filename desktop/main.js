@@ -11,6 +11,10 @@ const fs = require('fs');
 // AppImage на свежем Ubuntu (24.04+) без настроенного SUID-песочника не стартует; приложение грузит только свой локальный HTML
 if (process.platform === 'linux' && process.env.APPIMAGE) app.commandLine.appendSwitch('no-sandbox');
 
+// Канал сборки (main / develop): имя, каталог настроек. Версии из main и develop ставятся рядом и не мешают друг другу.
+const CH = (() => { try { return require('./channel.json'); } catch (_) { return { channel: 'main', productName: 'Ant Pedal', userDataDir: 'ant-pedal' }; } })();
+app.setPath('userData', path.join(app.getPath('appData'), CH.userDataDir));
+
 const SELFTEST = !!process.env.ANT_DESKTOP_SELFTEST;
 // ANT_THROTTLE=1 (только в автотесте) — контрольный режим «как обычный браузер»: ничего не отключаем
 const THROTTLE = SELFTEST && process.env.ANT_THROTTLE === '1';
@@ -33,7 +37,7 @@ let blockerId = -1;
 function createWindow(query) {
   win = new BrowserWindow({
     width: 1280, height: 900,
-    title: 'Ant Pedal — муравейник-машина',
+    title: CH.productName + ' — муравейник-машина',
     backgroundColor: '#ffffff',
     show: !SELFTEST || process.env.ANT_SHOW === '1',
     webPreferences: {
@@ -43,6 +47,8 @@ function createWindow(query) {
       sandbox: true,
     },
   });
+  // в заголовке окна всегда видно, какая это версия
+  win.on('page-title-updated', (e, t) => { e.preventDefault(); win.setTitle(CH.productName + ' — ' + t); });
   win.loadFile(htmlPath(), query ? { search: query } : undefined);
   // внешние ссылки — в системный браузер
   win.webContents.setWindowOpenHandler(({ url }) => { shell.openExternal(url); return { action: 'deny' }; });

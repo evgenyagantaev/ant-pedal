@@ -36,16 +36,19 @@ npm install
 npm start
 ```
 
-Готовая сборка для Linux x86_64 (`npm run dist`, результат в `desktop/release/`, в git не лежит):
+Две версии ставятся рядом и не мешают друг другу (разные имена, ярлыки, каталоги настроек). Чем они отличаются, задано только в `desktop/channel.json`, остальной код `desktop/` в ветках одинаковый:
+
+| ветка | в меню | файл | исполняемый файл / ярлык |
+|---|---|---|---|
+| `main` | Ant Pedal | `AntPedal-main-0.1.0.AppImage` | `ant-pedal` |
+| `develop` | Ant Pedal (develop) | `AntPedal-develop-0.1.0.AppImage` | `ant-pedal-develop` |
+
+Готовая сборка для Linux x86_64 (`npm run dist:appimage` или `npm run dist` вместе с .deb; результат в `desktop/release/`, в git не лежит):
 
 ```bash
-# AppImage: без установки
-chmod +x "Ant Pedal-0.1.0.AppImage"
-./"Ant Pedal-0.1.0.AppImage"          # если пишет про FUSE: sudo apt install libfuse2  или  --appimage-extract-and-run
-desktop/install-launcher.sh "Ant Pedal-0.1.0.AppImage"   # по желанию: ярлык в меню приложений
-
-# deb: с ярлыком в меню
-sudo apt install ./ant-pedal-desktop_0.1.0_amd64.deb
+chmod +x AntPedal-develop-0.1.0.AppImage
+./AntPedal-develop-0.1.0.AppImage        # если пишет про FUSE: sudo apt install libfuse2  или  --appimage-extract-and-run
+desktop/install-launcher.sh AntPedal-develop-0.1.0.AppImage   # ярлык в меню; имена берутся из desktop/channel.json этой ветки
 ```
 
 Проверка, что в фоне всё работает корректно: `npm run selftest` (из `desktop/`; нужны `xvfb` и `xfwm4`). Скрипт запускает приложение, сворачивает/скрывает окно на 60 с, сравнивает скорость тиков и отпечатки состояния с эталоном из чистого node. Результаты — в [`desktop/selftest/RESULTS.md`](desktop/selftest/RESULTS.md).

@@ -2,7 +2,7 @@
   "name": "ant-pedal-desktop",
   "productName": "Ant Pedal",
   "version": "0.1.0",
-  "description": "Муравейник-машина (АРХ 4c / 5C): десктопное приложение, моделирование идёт и в фоне",
+  "description": "Муравейник-машина: десктопное приложение, моделирование идёт и в фоне",
   "author": "Evgeny Agantaev <evgeny@i-brain.tech>",
   "homepage": "https://github.com/evgenyagantaev/ant-pedal",
   "license": "MIT",
@@ -11,50 +11,12 @@
   "scripts": {
     "start": "electron .",
     "selftest": "node selftest/run_all.js",
-    "dist": "electron-builder --linux AppImage deb --x64",
-    "dist:win": "electron-builder --win portable --x64"
+    "dist": "electron-builder --config electron-builder.config.js --linux AppImage deb --x64",
+    "dist:win": "electron-builder --config electron-builder.config.js --win portable --x64",
+    "dist:appimage": "electron-builder --config electron-builder.config.js --linux AppImage --x64"
   },
   "devDependencies": {
     "electron": "^45.6.1",
     "electron-builder": "^26.0.0"
-  },
-  "build": {
-    "appId": "tech.ibrain.antpedal",
-    "productName": "Ant Pedal",
-    "directories": {
-      "output": "release"
-    },
-    "files": [
-      "main.js",
-      "package.json"
-    ],
-    "extraResources": [
-      {
-        "from": "../anim/ants_arch4.html",
-        "to": "anim/ants_arch4.html"
-      }
-    ],
-    "linux": {
-      "category": "Education",
-      "executableName": "ant-pedal",
-      "synopsis": "Муравейник-машина: симуляция колонии",
-      "maintainer": "Evgeny Agantaev <evgeny@i-brain.tech>",
-      "icon": "icon.png",
-      "target": [
-        "AppImage",
-        "deb"
-      ]
-    },
-    "win": {
-      "icon": "icon.png",
-      "target": [
-        "portable"
-      ]
-    },
-    "deb": {
-      "compression": "gz",
-      "packageName": "ant-pedal"
-    }
-  },
-  "desktopName": "ant-pedal.desktop"
+  }
 }
