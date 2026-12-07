@@ -39,6 +39,7 @@ function createWindow(query) {
     width: 1280, height: 900,
     title: CH.productName + ' — муравейник-машина',
     backgroundColor: '#ffffff',
+    icon: path.join(__dirname, 'icon.png'), // своя иконка окна и панели задач (у develop — бирюзовая с ключом)
     show: !SELFTEST || process.env.ANT_SHOW === '1',
     webPreferences: {
       backgroundThrottling: THROTTLE, // главное: рендерер не замедляется, когда окно скрыто/свёрнуто

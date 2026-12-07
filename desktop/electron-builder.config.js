@@ -5,7 +5,7 @@ module.exports = {
   productName: ch.productName,
   artifactName: ch.artifactPrefix + '-${version}.${ext}',
   directories: { output: 'release' },
-  files: ['main.js', 'package.json', 'channel.json'],
+  files: ['main.js', 'package.json', 'channel.json', 'icon.png'],
   extraResources: [{ from: '../anim/ants_arch4.html', to: 'anim/ants_arch4.html' }],
   // name в упакованном package.json задаёт WM_CLASS окна и имя каталога по умолчанию — разводим версии
   extraMetadata: { name: ch.executableName, productName: ch.productName, desktopName: ch.executableName + '.desktop' },
